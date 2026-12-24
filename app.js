@@ -556,7 +556,7 @@
   /* ---------- import: a file, pasted text, or an AI's answer ---------- */
 
   function aiPrompt(hu) {
-    var n = hu.stops.length, numbered = EVENTS[hu.event].numbered;
+    var n = hu.stops.length;
     return ["Write a scavenger hunt for kids to play at home.", "",
       "Occasion: " + (hu.event === "treasure" ? "[any theme you like]" : EVENTS[hu.event].name),
       "Number of clues: " + n + (n === 1 ? "" : " (up to " + MAX + ")"),
@@ -565,7 +565,6 @@
       "Hiding places in our home: [list them, or say \"choose common ones\"]", "",
       "Each riddle should lead to one hiding place without naming it. Use each place once, and only pick places that are safe for kids.",
       "Give each clue a subtitle: one short, playful line that sets the scene. Kids see it above the riddle and on the printed tag, so it mustn't give away the hiding place.",
-      numbered ? "Don't repeat the song \"The Twelve Days of Christmas\" in the riddles." : "",
       "",
       hu.codes ? "Give each clue a different secret word: one short, easy-to-spell word that doesn't give away any hiding place.\n" : "",
       "Reply with only the clues, in exactly this layout:", "",
