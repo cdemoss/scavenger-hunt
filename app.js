@@ -1,7 +1,7 @@
 (function () {
   "use strict";
   var EVENTS = window.EVENTS, SPOTS = window.SPOTS;
-  var KEY = "scavenger-hunt-v1", MIN = 3, MAX = 12;
+  var KEY = "scavenger-hunt-v1", MIN = 1, MAX = 30;
   var app = document.getElementById("app");
   var openStops = {};     // which stops are expanded in setup
   var view = "play";      // play | gate | setup | import
@@ -12,11 +12,17 @@
   function str(v, max) { return typeof v === "string" ? v.slice(0, max) : ""; }
   function own(o, k) { return typeof k === "string" && Object.prototype.hasOwnProperty.call(o, k); }
 
-  function defaultStop(eventId, i) {
+  // The event's own stop for this position if its spot is free, else any unused spot, else a blank to fill in.
+  function defaultStop(eventId, i, stops) {
     var base = EVENTS[eventId].stops[i];
-    if (base) return { spot: base.spot, place: "", riddle: "", hint: "" };
-    return { spot: "custom", place: "", riddle: "", hint: "" };
+    var free = function (k) {
+      return (!SPOTS[k].only || SPOTS[k].only === eventId) && !(stops || []).some(function (s) { return s.spot === k; });
+    };
+    var spot = base && free(base.spot) ? base.spot : Object.keys(SPOTS).filter(free)[0] || "custom";
+    return { spot: spot, place: "", riddle: "", hint: "" };
   }
+  function stopLabel(eventId, i) { return (EVENTS[eventId].stops[i] ? EVENTS[eventId].stopWord : "Clue") + " " + (i + 1); }
+  function clues(n) { return n + (n === 1 ? " clue" : " clues"); }
 
   function defaultHunt(eventId) {
     return { event: eventId, title: "", kids: "", level: "easy", codes: false,
@@ -30,7 +36,7 @@
       s = s || {};
       return { spot: own(SPOTS, s.spot) ? s.spot : "custom", place: str(s.place, 80), riddle: str(s.riddle, 600), hint: str(s.hint, 300) };
     });
-    while (stops.length < MIN) stops.push(defaultStop(raw.event, stops.length));
+    while (stops.length < MIN) stops.push(defaultStop(raw.event, stops.length, stops));
     return { event: raw.event, title: str(raw.title, 80), kids: str(raw.kids, 80),
       level: ["easy", "medium", "hard"].indexOf(raw.level) >= 0 ? raw.level : "easy", codes: raw.codes === true, stops: stops };
   }
@@ -62,12 +68,13 @@
 
   function stopInfo(h, i) {
     var s = h.stops[i], e = EVENTS[h.event], base = e.stops[i] || {}, spot = SPOTS[s.spot];
+    var stock = !s.riddle.trim() && e.stops.filter(function (b) { return b.spot === s.spot; })[0];
     return {
       place: spot ? spot.name : s.place,
       riddle: s.riddle.trim() || (spot ? spot[h.level] : ""),
       hint: s.hint.trim() || (spot ? spot.hint : ""),
       tip: spot ? spot.tip : "",
-      verse: base.verse || "",
+      verse: (e.numbered ? base.verse : stock && stock.verse) || "",
       twist: s.spot === base.spot && !s.riddle.trim() ? base.twist || "" : "",
       code: base.code || "STAR" + (i + 1)
     };
@@ -76,7 +83,7 @@
   function problems(h) {
     var out = [], seen = {};
     h.stops.forEach(function (s, i) {
-      var n = EVENTS[h.event].stopWord + " " + (i + 1), info = stopInfo(h, i);
+      var n = stopLabel(h.event, i), info = stopInfo(h, i);
       if (!info.place.trim()) out.push(n + " needs a hiding place.");
       if (!info.riddle) out.push(n + " needs a riddle.");
       var k = info.place.trim().toLowerCase();
@@ -139,18 +146,19 @@
     return '<path class="stem" d="M0 -4V8"/><path class="orn" d="' + SHAPES[token] + '"/><text class="num" y="' + NUM_Y[token] + '">' + n + "</text>";
   }
   function garland(total, lit, now, fresh) {
-    var per = total > 6 ? Math.ceil(total / 2) : total, rows = total > 6 ? 2 : 1, W = 380, out = "";
+    var rows = total <= 6 ? 1 : total <= 14 ? 2 : 3, per = Math.ceil(total / rows), W = 380, out = "";
+    var scale = Math.min(1, W / per / 46), gap = 24 + 56 * scale;
     for (var r = 0; r < rows; r++) {
-      var y0 = 8 + r * 80, n = Math.min(per, total - r * per);
+      var y0 = 8 + r * gap, n = Math.min(per, total - r * per);
       out += '<path class="string" d="M0 ' + y0 + "Q" + W / 2 + " " + (y0 + 44) + " " + W + " " + y0 + '"/>';
       for (var i = 0; i < n; i++) {
         var idx = r * per + i, t = (i + 0.5) / n, y = y0 + 88 * t * (1 - t);
         var cls = (idx < lit ? "lit" : idx === now ? "now" : "") + (idx === fresh ? " fresh" : "");
-        out += '<g transform="translate(' + (W * t).toFixed(1) + " " + y.toFixed(1) + ')"><g class="' + cls + '">' + ornSvg(ev().token, idx + 1) + "</g></g>";
+        out += '<g transform="translate(' + (W * t).toFixed(1) + " " + y.toFixed(1) + ") scale(" + scale.toFixed(2) + ')"><g class="' + cls + '">' + ornSvg(ev().token, idx + 1) + "</g></g>";
       }
     }
-    var box = h("div", { role: "img", "aria-label": lit + " of " + total + " found" });
-    box.innerHTML = '<svg class="garland" viewBox="0 0 ' + W + " " + (rows * 80 + 8) + '" aria-hidden="true">' + out + "</svg>";
+    var box = h("div", { role: "img", "aria-label": lit + " of " + clues(total) + " solved" });
+    box.innerHTML = '<svg class="garland" viewBox="0 0 ' + W + " " + (rows * gap + 8).toFixed(0) + '" aria-hidden="true">' + out + "</svg>";
     return box;
   }
 
@@ -175,17 +183,17 @@
   }
 
   function cover(hu) {
-    // The stock welcomes can name a number of presents, so only use them at the stock length.
+    // The stock welcomes can name a number of clues, so only use them at the stock length.
     var e = ev(), stock = hu.stops.length === e.stops.length;
     return h("main", { class: "stage cover" },
       hu.kids.trim() && h("p", { class: "names" }, "For " + hu.kids.trim()),
       h("h1", { tabindex: "-1" }, hu.title.trim() || e.title),
-      h("p", {}, stock ? e.welcome : hu.stops.length + " riddles. " + hu.stops.length + " hidden presents. Solve a riddle to find each one."),
+      h("p", {}, stock ? e.welcome : hu.stops.length === 1 ? "One clue to solve. Can you find the secret spot?" : clues(hu.stops.length) + " to solve. Each one leads to a secret spot."),
       btn("primary", "Start the hunt", function () { go({ at: 0, phase: "clue", hints: 0 }); }));
   }
 
   function clue(hu, p) {
-    var e = ev(), s = stopInfo(hu, p.at), hints = h("div", { class: "hints", "aria-live": "polite" });
+    var s = stopInfo(hu, p.at), hints = h("div", { class: "hints", "aria-live": "polite" });
     var helpBtn = btn("quiet", "", function () { p.hints++; save(); showHints(); });
     // Skip straight to the answer when a custom stop has no hint.
     function showHints() {
@@ -203,12 +211,12 @@
         x.preventDefault();
         var norm = function (v) { return v.toUpperCase().replace(/[^A-Z0-9]/g, ""); };
         if (norm(input.value) === norm(s.code)) next();
-        else { msg.textContent = "Not that word. Check the tag on the present."; input.select(); }
+        else { msg.textContent = "Not that word. Check the tag at the hiding place."; input.select(); }
       } }, h("label", { for: "code" }, "Secret word from the tag"), input, msg, h("button", { class: "primary", type: "submit" }, "We found it!"));
     } else check = btn("primary", "We found it!", next);
     return h("main", { class: "stage" },
       h("div", { class: "tag" },
-        h("p", { class: "verse" }, s.verse || e.stopWord + " " + (p.at + 1), s.twist && h("strong", {}, s.twist)),
+        h("p", { class: "verse" }, s.verse || stopLabel(hu.event, p.at), s.twist && h("strong", {}, s.twist)),
         h("h1", { class: "riddle", tabindex: "-1" }, s.riddle), hints),
       h("div", { class: "row" }, helpBtn,
         window.speechSynthesis && btn("quiet", "Read it aloud", function () { speak([s.verse, s.twist, s.riddle].join(" ")); })),
@@ -225,15 +233,15 @@
     var last = p.at === total - 1, left = total - p.at - 1;
     return h("main", { class: "stage found" }, bigOrnament(p.at + 1),
       h("h1", { tabindex: "-1" }, "You found it!"),
-      h("p", {}, last ? "That was the very last one." : left === 1 ? "Just one more to find." : left + " more to find."),
-      btn("primary", last ? "See your finished hunt" : "Next riddle", function () { go(last ? { phase: "done" } : { at: p.at + 1, phase: "clue", hints: 0 }); }));
+      h("p", {}, total === 1 ? "You solved it." : last ? "That was the very last clue." : left === 1 ? "Just one more clue." : left + " clues to go."),
+      btn("primary", last ? "See your finished hunt" : "Next clue", function () { go(last ? { phase: "done" } : { at: p.at + 1, phase: "clue", hints: 0 }); }));
   }
 
   function done(hu, p, total) {
     var e = ev();
     return h("main", { class: "stage found" }, bigOrnament(total),
       h("h1", { tabindex: "-1" }, hu.kids.trim() ? "Hooray, " + hu.kids.trim() + "!" : "Hooray!"),
-      h("p", {}, total === e.stops.length ? e.finale : "You found all " + total + " presents!"));
+      h("p", {}, total === e.stops.length ? e.finale : "You solved " + (total === 1 ? "the clue!" : "all " + clues(total) + "!")));
   }
 
   /* ---------- grown-ups ---------- */
@@ -271,11 +279,32 @@
       return h(tag, Object.assign({ value: obj[key], oninput: function (x) { obj[key] = x.target.value; touch(); } }, props));
     }
 
+    function written(list) { return list.some(function (s) { return s.riddle.trim() || s.hint.trim() || s.place.trim(); }); }
+    function setCount(v) {
+      var had = hu.stops.length;
+      v = Math.max(MIN, Math.min(MAX, Math.round(Number(v)) || had));
+      if (v < had && written(hu.stops.slice(v)) && !window.confirm("This removes clues you wrote yourself. Remove them?")) v = had;
+      while (hu.stops.length < v) hu.stops.push(defaultStop(state.active, hu.stops.length, hu.stops));
+      hu.stops.length = v;
+      if (p.phase === "done" && v > had) Object.assign(p, { at: had, phase: "clue", hints: 0 });
+      if (p.at >= v) Object.assign(p, { at: v - 1, hints: 0 });
+      redraw();
+    }
+    function removeStop(i) {
+      if (written([hu.stops[i]]) && !window.confirm("Remove this clue? What you wrote for it will be lost.")) return;
+      hu.stops.splice(i, 1);
+      if (i < p.at || p.at >= hu.stops.length) p.at--;
+      openStops = {};
+      redraw();
+      var next = document.querySelectorAll(".stop summary")[Math.min(i, hu.stops.length - 1)];
+      if (next) next.focus();
+    }
+
     var stops = hu.stops.map(function (s, i) {
       var info = stopInfo(hu, i), custom = s.spot === "custom", sum = h("span", {}, info.place || "choose a place");
       var opts = Object.keys(SPOTS).map(function (k) { return [k, SPOTS[k].name]; }).concat([["custom", "Somewhere else…"]]);
       return h("details", { class: "stop", open: !!openStops[i], ontoggle: function (x) { openStops[i] = x.target.open; } },
-        h("summary", {}, e.stopWord + " " + (i + 1) + ": ", sum),
+        h("summary", {}, stopLabel(hu.event, i) + ": ", sum),
         h("div", {},
           field("Hiding place", select("spot" + i, opts, s.spot, function (v) { s.spot = v; s.riddle = ""; s.hint = ""; s.place = ""; redraw(); })),
           custom && field("Name the place", h("input", { id: "place" + i, maxlength: 80, value: s.place, placeholder: "the piano", oninput: function (x) { s.place = x.target.value; sum.textContent = s.place || "choose a place"; touch(); } })),
@@ -283,7 +312,8 @@
           field(custom ? "Riddle" : "Riddle (edit to use your own)", h("textarea", { id: "riddle" + i, maxlength: 600, value: info.riddle, oninput: function (x) {
             s.riddle = !custom && x.target.value === SPOTS[s.spot][hu.level] ? "" : x.target.value; touch(); } })),
           field("Hint", h("input", { id: "hint" + i, maxlength: 300, value: info.hint, oninput: function (x) {
-            s.hint = !custom && x.target.value === SPOTS[s.spot].hint ? "" : x.target.value; touch(); } }))));
+            s.hint = !custom && x.target.value === SPOTS[s.spot].hint ? "" : x.target.value; touch(); } })),
+          hu.stops.length > MIN && h("div", {}, btn("link", "Remove this clue", function () { removeStop(i); }))));
     });
 
     var linkMsg = h("p", { class: "note", role: "status" });
@@ -294,9 +324,8 @@
       navigator.clipboard.writeText(url).then(function () { linkMsg.textContent = "Link copied. Open it on the device the kids will use."; }, fallback);
     }
 
-    var counts = []; for (var n = MIN; n <= MAX; n++) counts.push([n, n + " presents"]);
     var started = p.phase !== "cover";
-    var jump = hu.stops.map(function (_, i) { return [i, e.stopWord + " " + (i + 1)]; });
+    var jump = hu.stops.map(function (_, i) { return [i, stopLabel(hu.event, i)]; });
     warn(); buildTags();
 
     return [
@@ -305,21 +334,16 @@
         h("div", { class: "two" },
           field("Occasion", select("event", Object.keys(EVENTS).map(function (k) { return [k, EVENTS[k].name]; }), state.active, function (v) { state.active = v; openStops = {}; redraw(); })),
           field("Riddles", select("level", [["easy", "Easy"], ["medium", "Medium"], ["hard", "Hard"]], hu.level, function (v) { hu.level = v; redraw(); })),
-          field("How many", select("count", counts, hu.stops.length, function (v) {
-            v = Number(v);
-            while (hu.stops.length < v) hu.stops.push(defaultStop(state.active, hu.stops.length));
-            hu.stops.length = v;
-            state.progress[state.active] = freshProgress();
-            redraw();
-          })),
+          field("How many clues (" + MIN + " to " + MAX + ")", h("input", { id: "count", type: "number", inputmode: "numeric", min: MIN, max: MAX, value: hu.stops.length, onchange: function (x) { setCount(x.target.value); } })),
           field("To move on, kids", select("codes", [["tap", "Tap “We found it!”"], ["code", "Type the word on the tag"]], hu.codes ? "code" : "tap", function (v) { hu.codes = v === "code"; redraw(); }))),
         h("div", { class: "two" },
           field("Kids' names", text("input", hu, "kids", { id: "kids", maxlength: 80, placeholder: "Optional" })),
           field("Hunt title", text("input", hu, "title", { id: "title", maxlength: 80, placeholder: e.title })))),
-      h("section", {}, h("h2", {}, "Where the presents go"),
-        h("p", { class: "note" }, "Swap out any place you don't have. The riddle changes with it."), warnBox, stops),
+      h("section", {}, h("h2", {}, "Your clues"),
+        h("p", { class: "note" }, "Each clue leads to a hiding place. Swap any you don't have, and the riddle changes with it."), warnBox, stops,
+        hu.stops.length < MAX ? h("div", { class: "row" }, btn("quiet", "Add a clue", function () { openStops[hu.stops.length] = true; setCount(hu.stops.length + 1); }, { id: "add" })) : h("p", { class: "note" }, "That's the most a hunt can have: " + MAX + " clues.")),
       h("section", {}, h("h2", {}, "Get ready"),
-        h("div", { class: "row" }, btn("quiet", "Print present tags", function () { buildTags(); window.print(); }), btn("quiet", "Copy link for another device", copyLink)),
+        h("div", { class: "row" }, btn("quiet", "Print tags", function () { buildTags(); window.print(); }), btn("quiet", "Copy link for another device", copyLink)),
         linkMsg, h("p", { class: "note" }, "The link contains the answers, so send it only to grown-ups. Progress stays on each device.")),
       started && h("section", {}, h("h2", {}, "Hunt in progress"),
         field("Jump to", select("jump", jump, p.at, function (v) { state.progress[state.active] = { at: Number(v), phase: "clue", hints: 0 }; redraw(); })),
@@ -328,10 +352,10 @@
   }
 
   function buildTags() {
-    var hu = hunt(), e = ev();
+    var hu = hunt();
     document.getElementById("tags").replaceChildren.apply(document.getElementById("tags"), hu.stops.map(function (_, i) {
       var s = stopInfo(hu, i);
-      return h("div", { class: "ptag" }, h("b", {}, e.stopWord + " " + (i + 1)), s.verse && h("i", {}, s.verse), hu.codes && h("span", {}, s.code));
+      return h("div", { class: "ptag" }, h("b", {}, stopLabel(hu.event, i)), s.verse && h("i", {}, s.verse), hu.codes && h("span", {}, s.code));
     }));
   }
 
@@ -339,7 +363,7 @@
     var back = btn(incoming ? "link" : "primary", incoming ? "No, keep what's here" : "Go to the hunt", function () { incoming = null; view = "play"; render(); });
     if (!incoming) return h("main", { class: "stage cover" }, h("h1", { tabindex: "-1" }, "That link didn't work"), h("p", {}, "It may have been cut short. Copy it again from the setup page."), back);
     return h("main", { class: "stage cover" }, h("h1", { tabindex: "-1" }, "Load this hunt?"),
-      h("p", {}, (incoming.title.trim() || EVENTS[incoming.event].title) + ", with " + incoming.stops.length + " presents. It replaces the " + EVENTS[incoming.event].name + " hunt on this device."),
+      h("p", {}, (incoming.title.trim() || EVENTS[incoming.event].title) + ", with " + clues(incoming.stops.length) + ". It replaces the " + EVENTS[incoming.event].name + " hunt on this device."),
       btn("primary", "Load the hunt", function () {
         state.active = incoming.event; state.hunts[incoming.event] = incoming; state.progress[incoming.event] = freshProgress();
         incoming = null; view = "play"; save(); render();

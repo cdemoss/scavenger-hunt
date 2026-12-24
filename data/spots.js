@@ -2,6 +2,7 @@
 // placement tip that only grown-ups see. Any event can use any spot.
 window.SPOTS = {
   tree: {
+    only: "christmas", // never picked automatically for other events
     name: "the Christmas tree",
     tip: "Tuck it at the back, under the lowest branches.",
     easy: "I'm green and I twinkle. I wear a star on my head. Look under my branches!",
@@ -119,7 +120,7 @@ window.SPOTS = {
     easy: "Press a button and I light up! I show you cartoons!",
     medium: "I tell stories without a book, and I go dark when you tell me to with a click.",
     hard: "I'm a window that never shows your own garden. Whole worlds live in me until you press one button.",
-    hint: "You watch your favourite shows on it."
+    hint: "You watch your favorite shows on it."
   },
   mailbox: {
     name: "the mailbox",
@@ -144,5 +145,109 @@ window.SPOTS = {
     medium: "I'm emptied in a minute and filled only when a grown-up asks twice.",
     hard: "My treasure is worth no gold, and no pirate buried it, but you've dug through me all the same.",
     hint: "Where do your toys sleep?"
+  },
+  table: {
+    name: "the kitchen table",
+    tip: "Taped underneath, or on a chair that's pushed in.",
+    easy: "I have four legs, but I can't run. Everyone sits around me to eat dinner!",
+    medium: "I'm dressed in plates and cups three times a day, and I never eat a bite.",
+    hard: "I hear every family story, hold every feast, and stand on four feet without getting tired.",
+    hint: "Pull up a chair!"
+  },
+  microwave: {
+    name: "the microwave",
+    tip: "Beside or on top of it, never inside.",
+    easy: "Beep, beep, beep! I warm up your food super fast!",
+    medium: "My plate goes round and round, and I sing when your snack is ready.",
+    hard: "I cook without a flame and count backwards to zero.",
+    hint: "It's in the kitchen, and popcorn pops in it."
+  },
+  mirror: {
+    name: "the bathroom mirror",
+    tip: "On the counter below the mirror.",
+    easy: "Look at me and who do you see? You! Make a silly face!",
+    medium: "Smile and I smile back. Wave and I wave too, but I never say a word.",
+    hard: "I show you everything in front of me and keep none of it.",
+    hint: "You look in it when you brush your hair."
+  },
+  toothbrush: {
+    name: "the toothbrushes",
+    tip: "Beside the toothbrush holder.",
+    easy: "Scrub, scrub, scrub! I keep your teeth shiny and clean!",
+    medium: "I have bristles but I'm not a hedgehog. I visit your mouth every morning and night.",
+    hard: "I work twice a day, two minutes at a time, and my whole job is to make you smile.",
+    hint: "You use it with toothpaste."
+  },
+  towels: {
+    name: "the towels",
+    tip: "Between two folded towels.",
+    easy: "You're all wet! Wrap up in me to get dry!",
+    medium: "I'm the one thing in the house that gets wetter while it dries.",
+    hard: "I end every swim and every bath, and I hang around until the next one.",
+    hint: "You need one when you get out of the bath."
+  },
+  clock: {
+    name: "the clock",
+    tip: "Beside or below the clock, no climbing needed.",
+    easy: "Tick, tock! Tick, tock! I tell you when it's bedtime!",
+    medium: "I have a face but no eyes, and hands but no fingers.",
+    hard: "I'm always running but never leave the room.",
+    hint: "It tells you what time it is."
+  },
+  curtains: {
+    name: "the curtains",
+    tip: "On the floor behind a curtain, away from any cords.",
+    easy: "Pull me open to see the sun! Pull me closed when the day is done!",
+    medium: "I hang by the window all day, and I'm great for hide-and-seek.",
+    hard: "I'm drawn each evening without a pencil.",
+    hint: "Look by a window."
+  },
+  backpack: {
+    name: "your backpack",
+    tip: "In the big pocket.",
+    easy: "I ride on your back when you go to school!",
+    medium: "I carry your lunch and your homework, and you carry me.",
+    hard: "I have straps and pockets and go to school every day, but I've never passed a test.",
+    hint: "It has zippers, and it holds your school things."
+  },
+  games: {
+    name: "the board games",
+    tip: "Between two game boxes.",
+    easy: "Roll the dice! Take your turn! Pick me on family game night!",
+    medium: "I'm full of dice, cards and little pieces, and somebody always wants to go first.",
+    hard: "Fortunes are won and lost inside me, and by bedtime it all goes back in the box.",
+    hint: "What do you play together on a rainy day?"
+  },
+  broom: {
+    name: "the broom",
+    tip: "Hung from the handle, or on the floor beside it. Keep it clear of cleaners.",
+    easy: "Swish, swish! I sweep up all the crumbs!",
+    medium: "I'm tall and skinny with bristly feet, and I dance across the floor.",
+    hard: "Witches ride me in stories, but at your house I only chase dust.",
+    hint: "You sweep the floor with it."
+  },
+  plant: {
+    name: "a house plant",
+    tip: "Behind the pot.",
+    easy: "I'm green and I live in a pot. Give me a drink of water!",
+    medium: "I drink with my feet and eat sunshine for lunch.",
+    hard: "I live indoors but dream of the garden, and I lean toward the light a little more each day.",
+    hint: "It has leaves, and it needs watering."
+  },
+  lamp: {
+    name: "the lamp",
+    tip: "Beside the base, not touching the bulb.",
+    easy: "Click! I light up the room when it gets dark!",
+    medium: "I wear a shade, but I'm never in the sun.",
+    hard: "I'm needed most when you can't see me, and forgotten every morning.",
+    hint: "You switch it on at night."
+  },
+  pots: {
+    name: "the pots and pans",
+    tip: "Inside a big pot in a low cupboard.",
+    easy: "Bang, clang! We're the noisiest things in the kitchen! Soup gets cooked in us!",
+    medium: "We have handles and lids, and we make a very loud band.",
+    hard: "We sit in the dark all day, then go and sit over the fire.",
+    hint: "Look in the kitchen, where the cooking things are kept."
   }
 };

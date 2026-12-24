@@ -2,6 +2,8 @@
 // change its key and wording, and it appears in the grown-ups' setup.
 //   token:  "pear" | "balloon" | "egg" | "coin"
 //   spot:   a key from spots.js
+//   numbered: the verses count the stops (first day, second day...), so each verse
+//           belongs to its position. Otherwise a verse belongs to its spot.
 //   twist:  optional line linking the verse to that spot. It is only shown while
 //           the stop still uses its original spot.
 //   code:   the word on the present's tag, when code words are switched on
@@ -12,6 +14,7 @@ window.EVENTS = {
     welcome: "Twelve riddles. Twelve hidden presents. Solve a riddle, find the present, and a golden pear lights up.",
     finale: "Twelve pears glowing, twelve presents found. Merry Christmas!",
     stopWord: "Day",
+    numbered: true,
     token: "pear",
     colors: { ground: "#12352b", onGround: "#f7efd9", tag: "#fbf4e1", ink: "#2b2119", accent: "#a8232d", onAccent: "#ffffff", token: "#eab63e", onToken: "#3a2708", dim: "#2c5546" },
     stops: [
@@ -34,7 +37,7 @@ window.EVENTS = {
     title: "The Birthday Hunt",
     welcome: "Your presents are hiding! Solve each riddle to find the next one.",
     finale: "You found every present. Happy birthday!",
-    stopWord: "Present",
+    stopWord: "Clue",
     token: "balloon",
     colors: { ground: "#243a7a", onGround: "#ffffff", tag: "#fffdf8", ink: "#1f2447", accent: "#c22a5c", onAccent: "#ffffff", token: "#ff9d5c", onToken: "#43200a", dim: "#3f569b" },
     stops: [
@@ -43,7 +46,7 @@ window.EVENTS = {
       { spot: "shoes", code: "PARTY", verse: "Get ready for the party." },
       { spot: "toybox", code: "GAME", verse: "Time to play!" },
       { spot: "books", code: "STORY", verse: "Every birthday is a new chapter." },
-      { spot: "sofa", code: "CANDLE", verse: "Last one. Make a wish!" }
+      { spot: "sofa", code: "CANDLE", verse: "Get comfy and make a wish." }
     ]
   },
   easter: {
@@ -51,7 +54,7 @@ window.EVENTS = {
     title: "The Easter Egg Hunt",
     welcome: "The bunny left eggs and a trail of riddles. Hop to it!",
     finale: "Your basket is full. Happy Easter!",
-    stopWord: "Egg",
+    stopWord: "Clue",
     token: "egg",
     colors: { ground: "#cfe5d6", onGround: "#1d3b2c", tag: "#fffef9", ink: "#1d3b2c", accent: "#74408c", onAccent: "#ffffff", token: "#f7c948", onToken: "#3f2d00", dim: "#a9c9b4" },
     stops: [
@@ -74,7 +77,7 @@ window.EVENTS = {
     token: "coin",
     colors: { ground: "#123f4c", onGround: "#f3ead3", tag: "#f4e7c6", ink: "#2c2415", accent: "#8d3b17", onAccent: "#ffffff", token: "#e3b04b", onToken: "#33240a", dim: "#2b606f" },
     stops: [
-      { spot: "sofa", code: "MAP", verse: "The trail starts somewhere comfy." },
+      { spot: "sofa", code: "MAP", verse: "Even captains need somewhere comfy to sit." },
       { spot: "books", code: "SHIP", verse: "Every explorer does some reading first." },
       { spot: "sink", code: "ANCHOR", verse: "Follow the water." },
       { spot: "laundry", code: "PARROT", verse: "Something smells suspicious." },
