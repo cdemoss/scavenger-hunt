@@ -35,7 +35,8 @@
     if (!raw || typeof raw !== "object" || !own(EVENTS, raw.event) || !Array.isArray(raw.stops)) return null;
     var stops = raw.stops.slice(0, MAX).map(function (s) {
       s = s || {};
-      return { spot: own(SPOTS, s.spot) ? s.spot : "custom", place: str(s.place, 120), riddle: str(s.riddle, 1500), hint: str(s.hint, 500), code: str(s.code, 30) };
+      return { spot: own(SPOTS, s.spot) ? s.spot : "custom", place: str(s.place, 120), riddle: str(s.riddle, 1500), hint: str(s.hint, 500), code: str(s.code, 30),
+        subtitle: typeof s.subtitle === "string" ? s.subtitle.slice(0, 200) : null }; // null: use the built-in line. "": cleared on purpose.
     });
     while (stops.length < MIN) stops.push(defaultStop(raw.event, stops.length, stops));
     return { event: raw.event, title: str(raw.title, 80), kids: str(raw.kids, 80),
@@ -84,13 +85,15 @@
   function stopInfo(h, i) {
     var s = h.stops[i], e = EVENTS[h.event], base = e.stops[i] || {}, spot = SPOTS[s.spot];
     var stock = !s.riddle.trim() && e.stops.filter(function (b) { return b.spot === s.spot; })[0];
+    var line = (e.numbered ? base.verse : stock && stock.verse) || "", mine = typeof s.subtitle === "string";
     return {
       place: spot ? spot.name : s.place,
       riddle: s.riddle.trim() || (spot ? spot[h.level] : ""),
       hint: s.hint.trim() || (spot ? spot.hint : ""),
       tip: spot ? spot.tip : "",
-      verse: (e.numbered ? base.verse : stock && stock.verse) || "",
-      twist: s.spot === base.spot && !s.riddle.trim() ? base.twist || "" : "",
+      line: line,
+      verse: mine ? s.subtitle.trim() : line,
+      twist: !mine && s.spot === base.spot && !s.riddle.trim() ? base.twist || "" : "",
       code: codeFor(h, i)
     };
   }
@@ -317,7 +320,7 @@
     }));
   }
 
-  function written(list) { return list.some(function (s) { return s.riddle.trim() || s.hint.trim() || s.place.trim() || (s.code.trim() && !builtInWord(s.code)); }); }
+  function written(list) { return list.some(function (s) { return s.riddle.trim() || s.hint.trim() || s.place.trim() || (s.subtitle || "").trim() || (s.code.trim() && !builtInWord(s.code)); }); }
   function builtInWord(c) { return /^STAR\d+$/.test(c) || Object.keys(EVENTS).some(function (k) { return EVENTS[k].stops.some(function (b) { return b.code === c; }); }); }
 
   function setup() {
@@ -448,7 +451,7 @@
       var idea = select("spot" + i, opts, s.spot, function (v) {
         if (v === "custom") { var name = document.getElementById("place" + i).value; own(); s.place = name; return redraw(); }
         if (written([s]) && !window.confirm("Swap in the ready-made clue? What you wrote for this one will be lost.")) return redraw();
-        s.spot = v; s.riddle = ""; s.hint = ""; s.place = ""; redraw();
+        s.spot = v; s.riddle = ""; s.hint = ""; s.place = ""; s.subtitle = null; redraw();
       });
       // Renaming a ready-made place turns it into the user's own clue, keeping the words on screen.
       function own() {
@@ -456,15 +459,29 @@
         s.riddle = document.getElementById("riddle" + i).value; s.hint = document.getElementById("hint" + i).value;
         s.spot = "custom"; idea.value = "custom"; if (tip) tip.remove();
       }
+      var line = h("input", { id: "subtitle" + i, maxlength: 200, value: info.verse, placeholder: stopLabel(i), oninput: function (x) {
+        s.subtitle = x.target.value === stopInfo(hu, i).line ? null : x.target.value; touch(); showLine(); } });
+      var lineNote = h("p", { class: "note" });
+      var lineBack = btn("link", "Use the original subtitle", function () { s.subtitle = null; touch(); showLine(); line.focus(); });
+      // The built-in line can depend on the place and riddle, so keep the box in step with them.
+      function showLine() {
+        var now = stopInfo(hu, i);
+        if (typeof s.subtitle !== "string") line.value = now.verse;
+        lineNote.textContent = now.twist ? "On screen, “" + now.twist + "” follows it. That goes away if you change the subtitle, place or riddle." : "";
+        lineNote.hidden = !now.twist;
+        lineBack.hidden = typeof s.subtitle !== "string" || !now.line;
+      }
+      showLine();
       var canMove = hu.stops.length > 1;
       return h("div", { class: "stop" }, canMove && gripFor(i, info.place), h("details", { open: !!openStops[i], ontoggle: function (x) { openStops[i] = x.target.open; } },
         h("summary", {}, stopLabel(i) + ": ", sum),
         h("div", {},
           field("Start from", idea),
-          field("Hiding place", h("input", { id: "place" + i, maxlength: 120, value: info.place, placeholder: "the piano", oninput: function (x) { own(); s.place = x.target.value; summarize(); touch(); } })),
+          field("Hiding place", h("input", { id: "place" + i, maxlength: 120, value: info.place, placeholder: "the piano", oninput: function (x) { own(); s.place = x.target.value; summarize(); touch(); showLine(); } })),
           tip,
+          field("Subtitle", line), lineNote, h("div", { class: "under" }, lineBack),
           field("Riddle", h("textarea", { id: "riddle" + i, maxlength: 1500, value: info.riddle, oninput: function (x) {
-            s.riddle = s.spot !== "custom" && x.target.value === SPOTS[s.spot][hu.level] ? "" : x.target.value; touch(); } })),
+            s.riddle = s.spot !== "custom" && x.target.value === SPOTS[s.spot][hu.level] ? "" : x.target.value; touch(); showLine(); } })),
           field("Hint", h("input", { id: "hint" + i, maxlength: 500, value: info.hint, oninput: function (x) {
             s.hint = s.spot !== "custom" && x.target.value === SPOTS[s.spot].hint ? "" : x.target.value; touch(); } })),
           hu.codes && field("Secret word on the tag", h("input", { id: "code" + i, maxlength: 30, autocomplete: "off", autocapitalize: "characters", value: info.code, oninput: function (x) { s.code = x.target.value; summarize(); touch(); }, onchange: function (x) { x.target.value = stopInfo(hu, i).code; } })),
@@ -535,12 +552,14 @@
       "Kids' ages: [fill in]",
       "Hiding places in our home: [list them, or say \"choose common ones\"]", "",
       "Each riddle should lead to one hiding place without naming it. Use each place once, and only pick places that are safe for kids.",
-      numbered ? "The app already shows the matching line of \"The Twelve Days of Christmas\" above the first twelve clues, so don't repeat the song.\n" : "",
+      "Give each clue a subtitle: one short, playful line that sets the scene. Kids see it above the riddle and on the printed tag, so it mustn't give away the hiding place.",
+      numbered ? "Don't repeat the song \"The Twelve Days of Christmas\" in the riddles." : "",
+      "",
       hu.codes ? "Give each clue a different secret word: one short, easy-to-spell word that doesn't give away any hiding place.\n" : "",
       "Reply with only the clues, in exactly this layout:", "",
       "Title: The name of the hunt", "",
-      "Clue 1", "Place: the bookshelf", "Riddle: I'm full of stories. Pick one and read it at bedtime!", "Hint: Where do you go to find something to read?" + (hu.codes ? "\nSecret word: COMET" : ""), "",
-      "Clue 2", "Place: ...", "Riddle: ...", "Hint: ..." + (hu.codes ? "\nSecret word: ..." : "")].join("\n");
+      "Clue 1", "Place: the bookshelf", "Subtitle: Every adventure starts with a good story.", "Riddle: I'm full of stories. Pick one and read it at bedtime!", "Hint: Where do you go to find something to read?" + (hu.codes ? "\nSecret word: COMET" : ""), "",
+      "Clue 2", "Place: ...", "Subtitle: ...", "Riddle: ...", "Hint: ..." + (hu.codes ? "\nSecret word: ..." : "")].join("\n");
   }
 
   function readClues() {
@@ -559,7 +578,7 @@
     function use(replace) {
       if (replace && written(hu.stops) && !window.confirm("Replace the clues you wrote yourself?")) return;
       var had = replace ? 0 : hu.stops.length;
-      var added = r.clues.slice(0, MAX - had).map(function (c) { return { spot: "custom", place: c.place, riddle: c.riddle, hint: c.hint, code: c.code }; });
+      var added = r.clues.slice(0, MAX - had).map(function (c) { return { spot: "custom", place: c.place, riddle: c.riddle, hint: c.hint, code: c.code, subtitle: c.subtitle || null }; });
       var next = cleanHunt(Object.assign({}, hu, { stops: (replace ? [] : hu.stops).concat(added), title: replace && r.title ? r.title : hu.title }));
       state.hunts[state.active] = next;
       if (replace) state.progress[state.active] = freshProgress();
@@ -574,7 +593,7 @@
         total > MAX && h("p", { class: "warn" }, "A hunt can have " + MAX + " clues, so only the first " + MAX + " will be used."),
         gaps > 0 && h("p", { class: "warn" }, clues(gaps) + (gaps === 1 ? " is" : " are") + " missing a place or a riddle. You can fill that in after importing."),
         h("ol", { class: "found-clues" }, r.clues.slice(0, MAX).map(function (c) {
-          return h("li", {}, h("strong", {}, c.place || "No hiding place yet"), h("p", {}, c.riddle || "No riddle yet"), c.hint && h("p", { class: "note" }, "Hint: " + c.hint), hu.codes && c.code && h("p", { class: "note" }, "Secret word: " + c.code));
+          return h("li", {}, h("strong", {}, c.place || "No hiding place yet"), c.subtitle && h("p", { class: "note" }, "Subtitle: " + c.subtitle), h("p", {}, c.riddle || "No riddle yet"), c.hint && h("p", { class: "note" }, "Hint: " + c.hint), hu.codes && c.code && h("p", { class: "note" }, "Secret word: " + c.code));
         })),
         btn("primary", "Replace my " + clues(hu.stops.length), function () { use(true); }),
         room > 0 && btn("quiet", total > room ? "Add the first " + room + " after my clues" : "Add after my clues", function () { use(false); }));
@@ -582,6 +601,7 @@
       h("header", {}, h("h1", { tabindex: "-1" }, "Import clues"), btn("quiet", "Back", function () { view = "setup"; render(); })),
       h("section", {}, h("h2", {}, "Write them with AI"),
         h("p", { class: "note" }, "Fill in the parts in [brackets], then copy this into Claude or another AI assistant. Bring its answer back here."),
+        EVENTS[hu.event].numbered && h("p", { class: "note" }, "To keep the Twelve Days of Christmas lines as your subtitles, delete the parts about subtitles before you copy."),
         field("Instructions for the AI", ask),
         h("div", { class: "row" }, btn("quiet", "Copy instructions", function () {
           var manual = function () { ask.focus(); ask.select(); copied.textContent = "Selected. Now copy it."; };

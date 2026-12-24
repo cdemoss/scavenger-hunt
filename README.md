@@ -5,7 +5,7 @@ A riddle hunt with anywhere from 1 to 30 clues. It comes with a Twelve Days of C
 ## Run a hunt
 
 1. Open `index.html`, tap **Grown-ups**, and answer the multiplication question.
-2. Choose how many clues you want. Edit any place, riddle or hint, start from a ready-made idea, or import your own. Drag a clue by its dots, or use **Move up** and **Move down**, to change the order.
+2. Choose how many clues you want. Edit any place, riddle or hint, start from a ready-made idea, or import your own. Drag a clue by its dots, or use **Move up** and **Move down**, to change the order. The **Subtitle** is the line above the riddle and on the tag. Change it, or clear it to show just the clue number.
 3. Tap **Print clue sheet**, cut out the tags and leave each one at its hiding place, on a present or on its own. **Print answer sheet** gives you a page showing where each one goes. Both are titled with your hunt title, or the occasion and today's date if you haven't set one.
 4. Tap **Done** and hand the kids the device.
 
@@ -22,11 +22,12 @@ Title: The name of the hunt
 
 Clue 1
 Place: the bookshelf
+Subtitle: Every adventure starts with a good story.
 Riddle: I'm full of stories. Pick one and read it at bedtime!
 Hint: Where do you go to find something to read?
 ```
 
-An optional `Secret word:` line sets the word for the tag. Numbered lists and tables with Place, Riddle and Hint columns work too. You see what was found before anything changes. Files are read on your device and never uploaded.
+`Subtitle:` is optional: without it, the clue gets its built-in line. An optional `Secret word:` line sets the word for the tag. Numbered lists and tables with Place, Riddle and Hint columns work too. You see what was found before anything changes. Files are read on your device and never uploaded.
 
 ## Put it on a phone or tablet
 

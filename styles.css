@@ -99,6 +99,7 @@ textarea { min-height: 6rem; resize: vertical; }
 button:disabled { opacity: .4; cursor: default; }
 .stop summary { padding: .875rem 1rem; cursor: pointer; font-weight: 600; min-height: 3rem; }
 .stop summary span { font-weight: 400; color: #4c5853; }
+.under:not(:has(> :not([hidden]))) { display: none; }
 .stop details > div { padding: 0 1rem 1rem; display: grid; gap: 1rem; }
 .warn { background: #fdecc8; color: #4a3200; padding: .75rem 1rem; border-radius: .5rem; font-size: 1rem; }
 .setup .primary { background: #1c5c47; color: #fff; }
