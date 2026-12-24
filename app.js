@@ -324,11 +324,16 @@
       grew(had); redraw();
       document.getElementById("place" + had).focus();
     }
-    // Clues the kids have already solved stay put. Otherwise a move could make them skip or repeat one.
-    var fixed = p.phase === "clue" ? p.at : p.phase === "found" ? p.at + 1 : 0;
+    // Moving a clue the kids have solved, or moving one ahead of it, would make them skip or repeat one,
+    // so that starts the hunt over (after asking).
+    var solved = p.phase === "clue" ? p.at : p.phase === "found" ? p.at + 1 : 0;
     function moveStop(from, to, focusOn) {
-      to = Math.max(fixed, Math.min(hu.stops.length - 1, to));
-      if (from < fixed || from >= hu.stops.length || to === from) return;
+      to = Math.max(0, Math.min(hu.stops.length - 1, to));
+      if (from >= hu.stops.length || to === from) return;
+      if (Math.min(from, to) < solved) {
+        if (!window.confirm("The kids have already solved " + clues(solved) + ". Changing this part of the order starts the hunt over from clue 1.\n\nMove it anyway?")) return;
+        Object.assign(p, freshProgress());
+      }
       // Each secret word travels with its clue.
       if (hu.codes) hu.stops.map(function (_, i) { return codeFor(hu, i); }).forEach(function (c, i) { hu.stops[i].code = c; });
       var current = hu.stops[p.at], open = hu.stops.map(function (_, i) { return !!openStops[i]; });
@@ -353,7 +358,7 @@
         var dy = y + window.scrollY - startY, mid = boxes[from].mid + dy;
         to = from;
         while (to < rows.length - 1 && mid > boxes[to + 1].mid) to++;
-        while (to > fixed && mid < boxes[to - 1].mid) to--;
+        while (to > 0 && mid < boxes[to - 1].mid) to--;
         rows.forEach(function (r, i) {
           r.style.transform = "translateY(" + (i === from ? dy : i > from && i <= to ? -step : i < from && i >= to ? step : 0) + "px)";
         });
@@ -424,7 +429,7 @@
         s.riddle = document.getElementById("riddle" + i).value; s.hint = document.getElementById("hint" + i).value;
         s.spot = "custom"; idea.value = "custom"; if (tip) tip.remove();
       }
-      var canMove = hu.stops.length - fixed > 1 && i >= fixed;
+      var canMove = hu.stops.length > 1;
       return h("div", { class: "stop" }, canMove && gripFor(i, info.place), h("details", { open: !!openStops[i], ontoggle: function (x) { openStops[i] = x.target.open; } },
         h("summary", {}, stopLabel(i) + ": ", sum),
         h("div", {},
@@ -437,7 +442,7 @@
             s.hint = s.spot !== "custom" && x.target.value === SPOTS[s.spot].hint ? "" : x.target.value; touch(); } })),
           hu.codes && field("Secret word on the tag", h("input", { id: "code" + i, maxlength: 30, autocomplete: "off", autocapitalize: "characters", value: info.code, oninput: function (x) { s.code = x.target.value; summarize(); touch(); }, onchange: function (x) { x.target.value = stopInfo(hu, i).code; } })),
           h("div", { class: "row" },
-            canMove && btn("quiet", "Move up", function () { moveStop(i, i - 1, "up"); }, { id: "up" + i, disabled: i === fixed }),
+            canMove && btn("quiet", "Move up", function () { moveStop(i, i - 1, "up"); }, { id: "up" + i, disabled: i === 0 }),
             canMove && btn("quiet", "Move down", function () { moveStop(i, i + 1, "down"); }, { id: "down" + i, disabled: i === hu.stops.length - 1 })),
           hu.stops.length > MIN && h("div", {}, btn("link", "Remove this clue", function () { removeStop(i); })))));
     });
@@ -476,7 +481,7 @@
           field("Hunt title", text("input", hu, "title", { id: "title", maxlength: 80, placeholder: e.title })))),
       h("section", {}, h("h2", {}, "Your clues"),
         h("p", { class: "note" }, "Change any place, riddle or hint to suit your house, or bring in a whole hunt you wrote somewhere else." + (hu.stops.length > 1 ? " Drag a clue by its dots to change the order." : "")),
-        fixed > 0 && h("p", { class: "note" }, "The kids have already solved " + clues(fixed) + ", so " + (fixed === 1 ? "it stays" : "those stay") + " in place. To move " + (fixed === 1 ? "it" : "them") + ", start the hunt over below."),
+        solved > 0 && hu.stops.length > 1 && h("p", { class: "note" }, "The kids have already solved " + clues(solved) + ". You can still move any clue, but moving one into or out of the solved part starts the hunt over."),
         h("div", { class: "row" }, btn("quiet", "Import clues or write them with AI", function () { bring = { text: "", result: null, error: "" }; view = "bring"; render(); })),
         warnBox, h("p", { id: "moved", class: "sr", role: "status" }), h("div", { class: "stops" }, stops),
         hu.stops.length < MAX ? h("div", { class: "row" }, btn("quiet", "Write a clue", addBlank), btn("quiet", "Add a ready-made clue", function () { openStops[hu.stops.length] = true; setCount(hu.stops.length + 1); }, { id: "add" })) : h("p", { class: "note" }, "That's the most a hunt can have: " + MAX + " clues.")),
