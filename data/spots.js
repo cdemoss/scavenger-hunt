@@ -1,4 +1,5 @@
-// Hiding places. Each has one riddle per difficulty level, a hint, and a
+// The ready-made ideas. They are only suggestions: a clue can use any place and
+// riddle, typed in setup or imported (see import.js). Each idea has one riddle per difficulty level, a hint, and a
 // placement tip that only grown-ups see. Any event can use any spot.
 window.SPOTS = {
   tree: {

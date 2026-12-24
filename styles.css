@@ -33,6 +33,11 @@ h1:focus { outline: none; }
 .names { font-family: var(--story); font-style: italic; font-size: 1.5rem; color: var(--token); }
 .light .names { color: var(--accent); }
 
+/* Imported clue preview */
+.found-clues { margin: 0; padding-left: 2rem; display: grid; gap: 1rem; }
+.found-clues p { white-space: pre-line; overflow-wrap: anywhere; }
+.setup [tabindex="-1"]:focus { outline: none; }
+
 /* The gift tag that carries each riddle */
 .tag { position: relative; background: var(--tag); color: var(--ink); padding: 3.5rem clamp(1.25rem, 5vw, 2.5rem) 2rem;
   clip-path: polygon(2.5rem 0, calc(100% - 2.5rem) 0, 100% 2.5rem, 100% 100%, 0 100%, 0 2.5rem); }
@@ -40,7 +45,7 @@ h1:focus { outline: none; }
   border-radius: 50%; background: var(--ground); box-shadow: 0 0 0 4px var(--token); }
 .verse { font-family: var(--story); font-style: italic; font-size: 1.125rem; }
 .verse strong { font-weight: 400; display: block; color: var(--accent); }
-.riddle { font-size: clamp(1.625rem, 5.5vw, 2.25rem); line-height: 1.25; margin: 1rem 0 0; }
+.riddle { font-size: clamp(1.625rem, 5.5vw, 2.25rem); line-height: 1.25; margin: 1rem 0 0; white-space: pre-line; overflow-wrap: anywhere; }
 .hints { margin-top: 1.25rem; display: grid; gap: .75rem; }
 .hints:empty { display: none; }
 .hint { border-top: 2px dashed var(--accent); padding-top: .75rem; font-size: 1.25rem; }

@@ -5,11 +5,26 @@ A riddle hunt with anywhere from 1 to 30 clues. It comes with a Twelve Days of C
 ## Run a hunt
 
 1. Open `index.html`, tap **Grown-ups**, and answer the multiplication question.
-2. Choose how many clues you want, then check each hiding place. Swap any you don't have, or choose "Somewhere else…" and write your own riddle.
+2. Choose how many clues you want. Edit any place, riddle or hint, start from a ready-made idea, or import your own.
 3. Print the tags, and leave each one at its hiding place, on a present or on its own.
 4. Tap **Done** and hand the kids the device.
 
 Kids get a hint, then the answer, if they're stuck. "Read it aloud" is there for pre-readers.
+
+## Import clues
+
+In setup, **Import clues or write them with AI** takes a Word `.docx`, a `.txt` or `.md` file, or pasted text. It also has instructions to give an AI assistant so its answer comes back in the right layout:
+
+```
+Title: The name of the hunt
+
+Clue 1
+Place: the bookshelf
+Riddle: I'm full of stories. Pick one and read it at bedtime!
+Hint: Where do you go to find something to read?
+```
+
+Numbered lists and tables with Place, Riddle and Hint columns work too. You see what was found before anything changes. Files are read on your device and never uploaded.
 
 ## Put it on a phone or tablet
 
@@ -20,7 +35,8 @@ Set up on one device, then use **Copy link for another device** to move the hunt
 ## Make it your own
 
 - `data/events.js`: occasions, with their colors, wording and stops. Copy a block to add one.
-- `data/spots.js`: hiding places, each with easy, medium and hard riddles.
+- `data/spots.js`: the ready-made ideas, each with easy, medium and hard riddles.
+- `import.js`: turns text and Word files into clues.
 - `app.js`, `styles.css`: the game itself.
 
 After changing a file, raise its `?v=` number in `index.html` so devices fetch the new copy.

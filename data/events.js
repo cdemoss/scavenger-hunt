@@ -13,7 +13,6 @@ window.EVENTS = {
     title: "The Twelve Days of Christmas Hunt",
     welcome: "Twelve riddles. Twelve hidden presents. Solve a riddle, find the present, and a golden pear lights up.",
     finale: "Twelve pears glowing, twelve presents found. Merry Christmas!",
-    stopWord: "Day",
     numbered: true,
     token: "pear",
     colors: { ground: "#12352b", onGround: "#f7efd9", tag: "#fbf4e1", ink: "#2b2119", accent: "#a8232d", onAccent: "#ffffff", token: "#eab63e", onToken: "#3a2708", dim: "#2c5546" },
@@ -37,7 +36,6 @@ window.EVENTS = {
     title: "The Birthday Hunt",
     welcome: "Your presents are hiding! Solve each riddle to find the next one.",
     finale: "You found every present. Happy birthday!",
-    stopWord: "Clue",
     token: "balloon",
     colors: { ground: "#243a7a", onGround: "#ffffff", tag: "#fffdf8", ink: "#1f2447", accent: "#c22a5c", onAccent: "#ffffff", token: "#ff9d5c", onToken: "#43200a", dim: "#3f569b" },
     stops: [
@@ -54,7 +52,6 @@ window.EVENTS = {
     title: "The Easter Egg Hunt",
     welcome: "The bunny left eggs and a trail of riddles. Hop to it!",
     finale: "Your basket is full. Happy Easter!",
-    stopWord: "Clue",
     token: "egg",
     colors: { ground: "#cfe5d6", onGround: "#1d3b2c", tag: "#fffef9", ink: "#1d3b2c", accent: "#74408c", onAccent: "#ffffff", token: "#f7c948", onToken: "#3f2d00", dim: "#a9c9b4" },
     stops: [
@@ -73,7 +70,6 @@ window.EVENTS = {
     title: "The Great Treasure Hunt",
     welcome: "There's treasure in this house. Follow the riddles to find it.",
     finale: "The treasure is yours. Well hunted!",
-    stopWord: "Clue",
     token: "coin",
     colors: { ground: "#123f4c", onGround: "#f3ead3", tag: "#f4e7c6", ink: "#2c2415", accent: "#8d3b17", onAccent: "#ffffff", token: "#e3b04b", onToken: "#33240a", dim: "#2b606f" },
     stops: [

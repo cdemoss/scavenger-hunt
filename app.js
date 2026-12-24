@@ -4,8 +4,9 @@
   var KEY = "scavenger-hunt-v1", MIN = 1, MAX = 30;
   var app = document.getElementById("app");
   var openStops = {};     // which stops are expanded in setup
-  var view = "play";      // play | gate | setup | import
+  var view = "play";      // play | gate | setup | bring (import clues) | import (a shared link)
   var incoming = null;
+  var bring = { text: "", result: null, error: "" };
 
   /* ---------- data ---------- */
 
@@ -21,7 +22,7 @@
     var spot = base && free(base.spot) ? base.spot : Object.keys(SPOTS).filter(free)[0] || "custom";
     return { spot: spot, place: "", riddle: "", hint: "" };
   }
-  function stopLabel(eventId, i) { return (EVENTS[eventId].stops[i] ? EVENTS[eventId].stopWord : "Clue") + " " + (i + 1); }
+  function stopLabel(i) { return "Clue " + (i + 1); }
   function clues(n) { return n + (n === 1 ? " clue" : " clues"); }
 
   function defaultHunt(eventId) {
@@ -34,7 +35,7 @@
     if (!raw || typeof raw !== "object" || !own(EVENTS, raw.event) || !Array.isArray(raw.stops)) return null;
     var stops = raw.stops.slice(0, MAX).map(function (s) {
       s = s || {};
-      return { spot: own(SPOTS, s.spot) ? s.spot : "custom", place: str(s.place, 80), riddle: str(s.riddle, 600), hint: str(s.hint, 300) };
+      return { spot: own(SPOTS, s.spot) ? s.spot : "custom", place: str(s.place, 120), riddle: str(s.riddle, 1500), hint: str(s.hint, 500) };
     });
     while (stops.length < MIN) stops.push(defaultStop(raw.event, stops.length, stops));
     return { event: raw.event, title: str(raw.title, 80), kids: str(raw.kids, 80),
@@ -83,7 +84,7 @@
   function problems(h) {
     var out = [], seen = {};
     h.stops.forEach(function (s, i) {
-      var n = stopLabel(h.event, i), info = stopInfo(h, i);
+      var n = stopLabel(i), info = stopInfo(h, i);
       if (!info.place.trim()) out.push(n + " needs a hiding place.");
       if (!info.riddle) out.push(n + " needs a riddle.");
       var k = info.place.trim().toLowerCase();
@@ -216,7 +217,7 @@
     } else check = btn("primary", "We found it!", next);
     return h("main", { class: "stage" },
       h("div", { class: "tag" },
-        h("p", { class: "verse" }, s.verse || stopLabel(hu.event, p.at), s.twist && h("strong", {}, s.twist)),
+        h("p", { class: "verse" }, s.verse || stopLabel(p.at), s.twist && h("strong", {}, s.twist)),
         h("h1", { class: "riddle", tabindex: "-1" }, s.riddle), hints),
       h("div", { class: "row" }, helpBtn,
         window.speechSynthesis && btn("quiet", "Read it aloud", function () { speak([s.verse, s.twist, s.riddle].join(" ")); })),
@@ -266,6 +267,8 @@
     }));
   }
 
+  function written(list) { return list.some(function (s) { return s.riddle.trim() || s.hint.trim() || s.place.trim(); }); }
+
   function setup() {
     var hu = hunt(), p = prog(), e = ev(), warnBox = h("div", { "aria-live": "polite" });
     function touch() { save(); warn(); buildTags(); }
@@ -279,16 +282,23 @@
       return h(tag, Object.assign({ value: obj[key], oninput: function (x) { obj[key] = x.target.value; touch(); } }, props));
     }
 
-    function written(list) { return list.some(function (s) { return s.riddle.trim() || s.hint.trim() || s.place.trim(); }); }
     function setCount(v) {
       var had = hu.stops.length;
       v = Math.max(MIN, Math.min(MAX, Math.round(Number(v)) || had));
       if (v < had && written(hu.stops.slice(v)) && !window.confirm("This removes clues you wrote yourself. Remove them?")) v = had;
       while (hu.stops.length < v) hu.stops.push(defaultStop(state.active, hu.stops.length, hu.stops));
       hu.stops.length = v;
-      if (p.phase === "done" && v > had) Object.assign(p, { at: had, phase: "clue", hints: 0 });
+      if (v > had) grew(had);
       if (p.at >= v) Object.assign(p, { at: v - 1, hints: 0 });
       redraw();
+    }
+    function grew(had) { if (p.phase === "done") Object.assign(p, { at: had, phase: "clue", hints: 0 }); }
+    function addBlank() {
+      var had = hu.stops.length;
+      hu.stops.push({ spot: "custom", place: "", riddle: "", hint: "" });
+      openStops[had] = true;
+      grew(had); redraw();
+      document.getElementById("place" + had).focus();
     }
     function removeStop(i) {
       if (written([hu.stops[i]]) && !window.confirm("Remove this clue? What you wrote for it will be lost.")) return;
@@ -301,18 +311,29 @@
     }
 
     var stops = hu.stops.map(function (s, i) {
-      var info = stopInfo(hu, i), custom = s.spot === "custom", sum = h("span", {}, info.place || "choose a place");
-      var opts = Object.keys(SPOTS).map(function (k) { return [k, SPOTS[k].name]; }).concat([["custom", "Somewhere else…"]]);
+      var info = stopInfo(hu, i), sum = h("span", {}, info.place || "choose a place");
+      var tip = info.tip && h("p", { class: "note" }, info.tip);
+      var opts = [["custom", "My own clue"]].concat(Object.keys(SPOTS).map(function (k) { return [k, "Idea: " + SPOTS[k].name]; }));
+      var idea = select("spot" + i, opts, s.spot, function (v) {
+        if (v !== "custom" && written([s]) && !window.confirm("Swap in the ready-made clue? What you wrote for this one will be lost.")) return redraw();
+        s.spot = v; s.riddle = ""; s.hint = ""; s.place = ""; redraw();
+      });
+      // Renaming a ready-made place turns it into the user's own clue, keeping the words on screen.
+      function own() {
+        if (s.spot === "custom") return;
+        s.riddle = info.riddle && document.getElementById("riddle" + i).value; s.hint = document.getElementById("hint" + i).value;
+        s.spot = "custom"; idea.value = "custom"; if (tip) tip.remove();
+      }
       return h("details", { class: "stop", open: !!openStops[i], ontoggle: function (x) { openStops[i] = x.target.open; } },
-        h("summary", {}, stopLabel(hu.event, i) + ": ", sum),
+        h("summary", {}, stopLabel(i) + ": ", sum),
         h("div", {},
-          field("Hiding place", select("spot" + i, opts, s.spot, function (v) { s.spot = v; s.riddle = ""; s.hint = ""; s.place = ""; redraw(); })),
-          custom && field("Name the place", h("input", { id: "place" + i, maxlength: 80, value: s.place, placeholder: "the piano", oninput: function (x) { s.place = x.target.value; sum.textContent = s.place || "choose a place"; touch(); } })),
-          info.tip && h("p", { class: "note" }, info.tip),
-          field(custom ? "Riddle" : "Riddle (edit to use your own)", h("textarea", { id: "riddle" + i, maxlength: 600, value: info.riddle, oninput: function (x) {
-            s.riddle = !custom && x.target.value === SPOTS[s.spot][hu.level] ? "" : x.target.value; touch(); } })),
-          field("Hint", h("input", { id: "hint" + i, maxlength: 300, value: info.hint, oninput: function (x) {
-            s.hint = !custom && x.target.value === SPOTS[s.spot].hint ? "" : x.target.value; touch(); } })),
+          field("Start from", idea),
+          field("Hiding place", h("input", { id: "place" + i, maxlength: 120, value: info.place, placeholder: "the piano", oninput: function (x) { own(); s.place = x.target.value; sum.textContent = s.place || "choose a place"; touch(); } })),
+          tip,
+          field("Riddle", h("textarea", { id: "riddle" + i, maxlength: 1500, value: info.riddle, oninput: function (x) {
+            s.riddle = s.spot !== "custom" && x.target.value === SPOTS[s.spot][hu.level] ? "" : x.target.value; touch(); } })),
+          field("Hint", h("input", { id: "hint" + i, maxlength: 500, value: info.hint, oninput: function (x) {
+            s.hint = s.spot !== "custom" && x.target.value === SPOTS[s.spot].hint ? "" : x.target.value; touch(); } })),
           hu.stops.length > MIN && h("div", {}, btn("link", "Remove this clue", function () { removeStop(i); }))));
     });
 
@@ -325,7 +346,7 @@
     }
 
     var started = p.phase !== "cover";
-    var jump = hu.stops.map(function (_, i) { return [i, stopLabel(hu.event, i)]; });
+    var jump = hu.stops.map(function (_, i) { return [i, stopLabel(i)]; });
     warn(); buildTags();
 
     return [
@@ -333,15 +354,17 @@
       h("section", {},
         h("div", { class: "two" },
           field("Occasion", select("event", Object.keys(EVENTS).map(function (k) { return [k, EVENTS[k].name]; }), state.active, function (v) { state.active = v; openStops = {}; redraw(); })),
-          field("Riddles", select("level", [["easy", "Easy"], ["medium", "Medium"], ["hard", "Hard"]], hu.level, function (v) { hu.level = v; redraw(); })),
+          field("Ready-made riddles", select("level", [["easy", "Easy"], ["medium", "Medium"], ["hard", "Hard"]], hu.level, function (v) { hu.level = v; redraw(); })),
           field("How many clues (" + MIN + " to " + MAX + ")", h("input", { id: "count", type: "number", inputmode: "numeric", min: MIN, max: MAX, value: hu.stops.length, onchange: function (x) { setCount(x.target.value); } })),
           field("To move on, kids", select("codes", [["tap", "Tap “We found it!”"], ["code", "Type the word on the tag"]], hu.codes ? "code" : "tap", function (v) { hu.codes = v === "code"; redraw(); }))),
         h("div", { class: "two" },
           field("Kids' names", text("input", hu, "kids", { id: "kids", maxlength: 80, placeholder: "Optional" })),
           field("Hunt title", text("input", hu, "title", { id: "title", maxlength: 80, placeholder: e.title })))),
       h("section", {}, h("h2", {}, "Your clues"),
-        h("p", { class: "note" }, "Each clue leads to a hiding place. Swap any you don't have, and the riddle changes with it."), warnBox, stops,
-        hu.stops.length < MAX ? h("div", { class: "row" }, btn("quiet", "Add a clue", function () { openStops[hu.stops.length] = true; setCount(hu.stops.length + 1); }, { id: "add" })) : h("p", { class: "note" }, "That's the most a hunt can have: " + MAX + " clues.")),
+        h("p", { class: "note" }, "Change any place, riddle or hint to suit your house, or bring in a whole hunt you wrote somewhere else."),
+        h("div", { class: "row" }, btn("quiet", "Import clues or write them with AI", function () { bring = { text: "", result: null, error: "" }; view = "bring"; render(); })),
+        warnBox, stops,
+        hu.stops.length < MAX ? h("div", { class: "row" }, btn("quiet", "Write a clue", addBlank), btn("quiet", "Add a ready-made clue", function () { openStops[hu.stops.length] = true; setCount(hu.stops.length + 1); }, { id: "add" })) : h("p", { class: "note" }, "That's the most a hunt can have: " + MAX + " clues.")),
       h("section", {}, h("h2", {}, "Get ready"),
         h("div", { class: "row" }, btn("quiet", "Print tags", function () { buildTags(); window.print(); }), btn("quiet", "Copy link for another device", copyLink)),
         linkMsg, h("p", { class: "note" }, "The link contains the answers, so send it only to grown-ups. Progress stays on each device.")),
@@ -351,11 +374,83 @@
     ];
   }
 
+  /* ---------- import: a file, pasted text, or an AI's answer ---------- */
+
+  function aiPrompt(hu) {
+    var n = hu.stops.length, numbered = EVENTS[hu.event].numbered;
+    return ["Write a scavenger hunt for kids to play at home.", "",
+      "Occasion: " + (hu.event === "treasure" ? "[any theme you like]" : EVENTS[hu.event].name),
+      "Number of clues: " + n + (n === 1 ? "" : " (up to " + MAX + ")"),
+      "Difficulty: " + hu.level,
+      "Kids' ages: [fill in]",
+      "Hiding places in our home: [list them, or say \"choose common ones\"]", "",
+      "Each riddle should lead to one hiding place without naming it. Use each place once, and only pick places that are safe for kids.",
+      numbered ? "The app already shows the matching line of \"The Twelve Days of Christmas\" above the first twelve clues, so don't repeat the song.\n" : "",
+      "Reply with only the clues, in exactly this layout:", "",
+      "Title: The name of the hunt", "",
+      "Clue 1", "Place: the bookshelf", "Riddle: I'm full of stories. Pick one and read it at bedtime!", "Hint: Where do you go to find something to read?", "",
+      "Clue 2", "Place: ...", "Riddle: ...", "Hint: ..."].join("\n");
+  }
+
+  function readClues() {
+    var r = window.ClueImport.parse(bring.text);
+    bring.result = r.clues.length ? r : null;
+    bring.error = r.clues.length ? "" : bring.text.trim() ? "I couldn't find any clues in that. Put each one under a heading like “Clue 1”." : "Choose a file or paste your clues first.";
+  }
+
+  function bringView() {
+    var hu = hunt(), r = bring.result, ask = h("textarea", { id: "ask", rows: 12, value: aiPrompt(hu) }), copied = h("p", { class: "note", role: "status" });
+    var box = h("textarea", { id: "paste", rows: 10, value: bring.text, placeholder: "Clue 1\nPlace: the piano\nRiddle: I have 88 keys but can't open a door.\nHint: You can play a song on me.", oninput: function (x) { bring.text = x.target.value; } });
+    function show() { render(); var t = document.getElementById(bring.result ? "preview" : "problem"); if (t) { t.scrollIntoView({ block: "start" }); t.focus({ preventScroll: true }); } }
+    function use(replace) {
+      if (replace && written(hu.stops) && !window.confirm("Replace the clues you wrote yourself?")) return;
+      var had = replace ? 0 : hu.stops.length;
+      var added = r.clues.slice(0, MAX - had).map(function (c) { return { spot: "custom", place: c.place, riddle: c.riddle, hint: c.hint }; });
+      var next = cleanHunt(Object.assign({}, hu, { stops: (replace ? [] : hu.stops).concat(added), title: replace && r.title ? r.title : hu.title }));
+      state.hunts[state.active] = next;
+      if (replace) state.progress[state.active] = freshProgress();
+      else if (prog().phase === "done") Object.assign(prog(), { at: had, phase: "clue", hints: 0 });
+      openStops = {}; bring = { text: "", result: null, error: "" };
+      view = "setup"; save(); render();
+    }
+    var room = MAX - hu.stops.length, total = r ? r.clues.length : 0;
+    var gaps = r ? r.clues.filter(function (c) { return !c.place || !c.riddle; }).length : 0;
+    return [
+      h("header", {}, h("h1", { tabindex: "-1" }, "Import clues"), btn("quiet", "Back", function () { view = "setup"; render(); })),
+      h("section", {}, h("h2", {}, "Write them with AI"),
+        h("p", { class: "note" }, "Fill in the parts in [brackets], then copy this into Claude or another AI assistant. Bring its answer back here."),
+        field("Instructions for the AI", ask),
+        h("div", { class: "row" }, btn("quiet", "Copy instructions", function () {
+          var manual = function () { ask.focus(); ask.select(); copied.textContent = "Selected. Now copy it."; };
+          if (!navigator.clipboard) return manual();
+          navigator.clipboard.writeText(ask.value).then(function () { copied.textContent = "Copied."; }, manual);
+        })), copied),
+      h("section", {}, h("h2", {}, "Bring in your clues"),
+        field("Word (.docx) or text file", h("input", { id: "file", type: "file", accept: ".docx,.txt,.md,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document", onchange: function (x) {
+          var file = x.target.files[0], mine = bring;
+          if (!file) return;
+          window.ClueImport.readFile(file).then(function (t) { if (bring !== mine) return; bring.text = t; readClues(); }, function (e) { if (bring !== mine) return; bring.result = null; bring.error = e.message; })
+            .then(function () { if (bring === mine && view === "bring") show(); });
+        } })),
+        field("Or paste them here", box),
+        bring.error && h("p", { class: "warn", id: "problem", tabindex: "-1", role: "alert" }, bring.error),
+        h("div", { class: "row" }, btn(r ? "quiet" : "primary", r ? "Read them again" : "Read my clues", function () { readClues(); show(); }))),
+      r && h("section", {}, h("h2", { id: "preview", tabindex: "-1" }, "Found " + clues(total) + (r.title ? " in “" + r.title + "”" : "")),
+        total > MAX && h("p", { class: "warn" }, "A hunt can have " + MAX + " clues, so only the first " + MAX + " will be used."),
+        gaps > 0 && h("p", { class: "warn" }, clues(gaps) + (gaps === 1 ? " is" : " are") + " missing a place or a riddle. You can fill that in after importing."),
+        h("ol", { class: "found-clues" }, r.clues.slice(0, MAX).map(function (c) {
+          return h("li", {}, h("strong", {}, c.place || "No hiding place yet"), h("p", {}, c.riddle || "No riddle yet"), c.hint && h("p", { class: "note" }, "Hint: " + c.hint));
+        })),
+        btn("primary", "Replace my " + clues(hu.stops.length), function () { use(true); }),
+        room > 0 && btn("quiet", total > room ? "Add the first " + room + " after my clues" : "Add after my clues", function () { use(false); }))
+    ];
+  }
+
   function buildTags() {
     var hu = hunt();
     document.getElementById("tags").replaceChildren.apply(document.getElementById("tags"), hu.stops.map(function (_, i) {
       var s = stopInfo(hu, i);
-      return h("div", { class: "ptag" }, h("b", {}, stopLabel(hu.event, i)), s.verse && h("i", {}, s.verse), hu.codes && h("span", {}, s.code));
+      return h("div", { class: "ptag" }, h("b", {}, stopLabel(i)), s.verse && h("i", {}, s.verse), hu.codes && h("span", {}, s.code));
     }));
   }
 
@@ -376,11 +471,12 @@
   function render() {
     var c = ev().colors, root = document.documentElement, focusId = document.activeElement && document.activeElement.id;
     Object.keys(c).forEach(function (k) { root.style.setProperty("--" + k, c[k]); });
-    root.classList.toggle("setup-page", view === "setup");
+    var paper = view === "setup" || view === "bring";
+    root.classList.toggle("setup-page", paper);
     document.body.classList.toggle("light", state.active === "easter");
-    app.classList.toggle("setup", view === "setup");
+    app.classList.toggle("setup", paper);
     document.title = hunt().title.trim() || ev().title;
-    var content = view === "setup" ? setup() : view === "gate" ? gate() : view === "import" ? importView() : play();
+    var content = view === "setup" ? setup() : view === "bring" ? bringView() : view === "gate" ? gate() : view === "import" ? importView() : play();
     app.replaceChildren.apply(app, [].concat(content).filter(Boolean));
     var screen = view === "play" ? "play" + prog().phase + prog().at : view, same = screen === lastScreen;
     lastScreen = screen;
