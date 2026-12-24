@@ -82,16 +82,26 @@ input, select, textarea { font: 400 1.125rem/1.4 var(--plain); width: 100%; min-
 textarea { min-height: 6rem; resize: vertical; }
 .two { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }
 .note { font-size: 1rem; color: #4c5853; }
-.stop { border: 1px solid var(--line); border-radius: .75rem; }
+.stops { display: grid; gap: 1rem; }
+.stop { position: relative; border: 1px solid var(--line); border-radius: .75rem; background: #fff; }
+.stop:has(> .grip) summary { padding-left: 3.25rem; }
+.grip { position: absolute; left: 0; top: 0; width: 3rem; height: 3.25rem; min-height: 0; padding: 0; display: grid; place-items: center; background: none; color: #5a6661; cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.grip:active { transform: none; }
+.sorting { -webkit-user-select: none; user-select: none; }
+.sorting .stop:not(.dragging) { transition: transform .15s; }
+.dragging { z-index: 1; border-color: #1c5c47; box-shadow: 0 .5rem 1.25rem rgb(0 0 0 / .2); }
+.dragging .grip { cursor: grabbing; color: #1c5c47; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+button:disabled { opacity: .4; cursor: default; }
 .stop summary { padding: .875rem 1rem; cursor: pointer; font-weight: 600; min-height: 3rem; }
 .stop summary span { font-weight: 400; color: #4c5853; }
-.stop > div { padding: 0 1rem 1rem; display: grid; gap: 1rem; }
+.stop details > div { padding: 0 1rem 1rem; display: grid; gap: 1rem; }
 .warn { background: #fdecc8; color: #4a3200; padding: .75rem 1rem; border-radius: .5rem; font-size: 1rem; }
 .setup .primary { background: #1c5c47; color: #fff; }
 .setup .quiet { color: #1c5c47; }
 .gate { max-width: 22rem; margin: auto; display: grid; gap: 1rem; }
 
-@media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 
 @media print {
   html, body, .setup-page, .setup-page body { background: #fff; color: #000; }

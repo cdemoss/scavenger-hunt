@@ -71,6 +71,16 @@
   // Compare secret words by letters and numbers only, so spaces, case and accents don't matter.
   function letters(v) { return v.normalize("NFKD").replace(/[^\p{L}\p{N}]/gu, "").toUpperCase(); }
 
+  // A clue's own word, or the event's word for this position, or STAR1, STAR2... if another clue already has that one.
+  function codeFor(h, i) {
+    var s = h.stops[i], base = EVENTS[h.event].stops[i], n = i + 1;
+    if (letters(s.code)) return s.code.trim();
+    var taken = function (c) { return h.stops.some(function (o) { return letters(o.code) === letters(c); }); };
+    var word = base ? base.code : "STAR" + n;
+    while (taken(word)) word = "STAR" + n++;
+    return word;
+  }
+
   function stopInfo(h, i) {
     var s = h.stops[i], e = EVENTS[h.event], base = e.stops[i] || {}, spot = SPOTS[s.spot];
     var stock = !s.riddle.trim() && e.stops.filter(function (b) { return b.spot === s.spot; })[0];
@@ -81,7 +91,7 @@
       tip: spot ? spot.tip : "",
       verse: (e.numbered ? base.verse : stock && stock.verse) || "",
       twist: s.spot === base.spot && !s.riddle.trim() ? base.twist || "" : "",
-      code: letters(s.code) ? s.code.trim() : base.code || "STAR" + (i + 1)
+      code: codeFor(h, i)
     };
   }
 
@@ -280,7 +290,8 @@
     }));
   }
 
-  function written(list) { return list.some(function (s) { return s.riddle.trim() || s.hint.trim() || s.place.trim() || s.code.trim(); }); }
+  function written(list) { return list.some(function (s) { return s.riddle.trim() || s.hint.trim() || s.place.trim() || (s.code.trim() && !builtInWord(s.code)); }); }
+  function builtInWord(c) { return /^STAR\d+$/.test(c) || Object.keys(EVENTS).some(function (k) { return EVENTS[k].stops.some(function (b) { return b.code === c; }); }); }
 
   function setup() {
     var hu = hunt(), p = prog(), e = ev(), warnBox = h("div", { "aria-live": "polite" });
@@ -313,6 +324,76 @@
       grew(had); redraw();
       document.getElementById("place" + had).focus();
     }
+    // Clues the kids have already solved stay put. Otherwise a move could make them skip or repeat one.
+    var fixed = p.phase === "clue" ? p.at : p.phase === "found" ? p.at + 1 : 0;
+    function moveStop(from, to, focusOn) {
+      to = Math.max(fixed, Math.min(hu.stops.length - 1, to));
+      if (from < fixed || from >= hu.stops.length || to === from) return;
+      // Each secret word travels with its clue.
+      if (hu.codes) hu.stops.map(function (_, i) { return codeFor(hu, i); }).forEach(function (c, i) { hu.stops[i].code = c; });
+      var current = hu.stops[p.at], open = hu.stops.map(function (_, i) { return !!openStops[i]; });
+      hu.stops.splice(to, 0, hu.stops.splice(from, 1)[0]);
+      open.splice(to, 0, open.splice(from, 1)[0]);
+      openStops = Object.assign({}, open);
+      if (p.phase === "clue" && hu.stops[p.at] !== current) p.hints = 0;
+      redraw();
+      var target = [focusOn, "down", "up", "grip"].map(function (k) { return document.getElementById(k + to); }).filter(function (el) { return el && !el.disabled; })[0];
+      if (target) target.focus({ preventScroll: focusOn === "grip-drag" });
+      setTimeout(function () { var m = document.getElementById("moved"); if (m) m.textContent = (stopInfo(hu, to).place || "That clue") + " is now clue " + (to + 1) + "."; }, 50);
+    }
+
+    // Drag by the handle, with mouse, pen or finger. Rows slide with transforms and the hunt changes on release.
+    function dragStop(x, from) {
+      if (x.button) return;
+      var grip = x.currentTarget, rows = Array.prototype.slice.call(document.querySelectorAll(".stop")), row = rows[from];
+      var boxes = rows.map(function (r) { var b = r.getBoundingClientRect(); return { mid: b.top + window.scrollY + b.height / 2, height: b.height }; });
+      var step = rows[1] ? boxes[from].height + parseFloat(getComputedStyle(row.parentNode).rowGap) : 0;
+      var startY = x.clientY + window.scrollY, y = x.clientY, to = from, live = true;
+      function place() {
+        var dy = y + window.scrollY - startY, mid = boxes[from].mid + dy;
+        to = from;
+        while (to < rows.length - 1 && mid > boxes[to + 1].mid) to++;
+        while (to > fixed && mid < boxes[to - 1].mid) to--;
+        rows.forEach(function (r, i) {
+          r.style.transform = "translateY(" + (i === from ? dy : i > from && i <= to ? -step : i < from && i >= to ? step : 0) + "px)";
+        });
+      }
+      function scroll() {
+        if (!live) return;
+        var edge = 80, speed = y < edge ? y - edge : y > window.innerHeight - edge ? y - window.innerHeight + edge : 0;
+        if (speed) { window.scrollBy(0, speed / 6); place(); }
+        requestAnimationFrame(scroll);
+      }
+      function stop(commit) {
+        if (!live) return;
+        live = false;
+        document.removeEventListener("keydown", cancel, true);
+        rows.forEach(function (r) { r.style.transform = ""; r.classList.remove("dragging"); });
+        row.parentNode && row.parentNode.classList.remove("sorting");
+        if (commit) moveStop(from, to, "grip-drag");
+      }
+      function cancel(k) { if (k.key === "Escape") { k.preventDefault(); stop(false); } }
+      x.preventDefault();
+      grip.focus({ preventScroll: true });
+      grip.setPointerCapture(x.pointerId);
+      row.classList.add("dragging"); row.parentNode.classList.add("sorting");
+      grip.onpointermove = function (m) { if (live) { y = m.clientY; place(); } };
+      grip.onpointerup = function () { stop(true); };
+      grip.onpointercancel = grip.onlostpointercapture = function () { stop(false); };
+      document.addEventListener("keydown", cancel, true);
+      requestAnimationFrame(scroll);
+    }
+    function gripFor(i, place) {
+      var g = h("button", { type: "button", class: "grip", id: "grip" + i, title: "Drag to reorder", "aria-label": "Move " + stopLabel(i) + (place ? ", " + place : "") + ". Drag, or press the up and down arrow keys.",
+        onpointerdown: function (x) { dragStop(x, i); },
+        onkeydown: function (x) {
+          if (x.key !== "ArrowUp" && x.key !== "ArrowDown") return;
+          x.preventDefault(); moveStop(i, i + (x.key === "ArrowUp" ? -1 : 1), "grip");
+        } });
+      g.innerHTML = '<svg viewBox="0 0 16 24" width="16" height="24" aria-hidden="true"><g fill="currentColor"><circle cx="4" cy="5" r="2"/><circle cx="12" cy="5" r="2"/><circle cx="4" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="4" cy="19" r="2"/><circle cx="12" cy="19" r="2"/></g></svg>';
+      return g;
+    }
+
     function removeStop(i) {
       if (written([hu.stops[i]]) && !window.confirm("Remove this clue? What you wrote for it will be lost.")) return;
       hu.stops.splice(i, 1);
@@ -343,7 +424,8 @@
         s.riddle = document.getElementById("riddle" + i).value; s.hint = document.getElementById("hint" + i).value;
         s.spot = "custom"; idea.value = "custom"; if (tip) tip.remove();
       }
-      return h("details", { class: "stop", open: !!openStops[i], ontoggle: function (x) { openStops[i] = x.target.open; } },
+      var canMove = hu.stops.length - fixed > 1 && i >= fixed;
+      return h("div", { class: "stop" }, canMove && gripFor(i, info.place), h("details", { open: !!openStops[i], ontoggle: function (x) { openStops[i] = x.target.open; } },
         h("summary", {}, stopLabel(i) + ": ", sum),
         h("div", {},
           field("Start from", idea),
@@ -354,7 +436,10 @@
           field("Hint", h("input", { id: "hint" + i, maxlength: 500, value: info.hint, oninput: function (x) {
             s.hint = s.spot !== "custom" && x.target.value === SPOTS[s.spot].hint ? "" : x.target.value; touch(); } })),
           hu.codes && field("Secret word on the tag", h("input", { id: "code" + i, maxlength: 30, autocomplete: "off", autocapitalize: "characters", value: info.code, oninput: function (x) { s.code = x.target.value; summarize(); touch(); }, onchange: function (x) { x.target.value = stopInfo(hu, i).code; } })),
-          hu.stops.length > MIN && h("div", {}, btn("link", "Remove this clue", function () { removeStop(i); }))));
+          h("div", { class: "row" },
+            canMove && btn("quiet", "Move up", function () { moveStop(i, i - 1, "up"); }, { id: "up" + i, disabled: i === fixed }),
+            canMove && btn("quiet", "Move down", function () { moveStop(i, i + 1, "down"); }, { id: "down" + i, disabled: i === hu.stops.length - 1 })),
+          hu.stops.length > MIN && h("div", {}, btn("link", "Remove this clue", function () { removeStop(i); })))));
     });
 
     var linkMsg = h("p", { class: "note", role: "status" });
@@ -389,9 +474,10 @@
           field("Kids' names", text("input", hu, "kids", { id: "kids", maxlength: 80, placeholder: "Optional" })),
           field("Hunt title", text("input", hu, "title", { id: "title", maxlength: 80, placeholder: e.title })))),
       h("section", {}, h("h2", {}, "Your clues"),
-        h("p", { class: "note" }, "Change any place, riddle or hint to suit your house, or bring in a whole hunt you wrote somewhere else."),
+        h("p", { class: "note" }, "Change any place, riddle or hint to suit your house, or bring in a whole hunt you wrote somewhere else." + (hu.stops.length > 1 ? " Drag a clue by its dots to change the order." : "")),
+        fixed > 0 && h("p", { class: "note" }, "The kids have already solved " + clues(fixed) + ", so " + (fixed === 1 ? "it stays" : "those stay") + " in place. To move " + (fixed === 1 ? "it" : "them") + ", start the hunt over below."),
         h("div", { class: "row" }, btn("quiet", "Import clues or write them with AI", function () { bring = { text: "", result: null, error: "" }; view = "bring"; render(); })),
-        warnBox, stops,
+        warnBox, h("p", { id: "moved", class: "sr", role: "status" }), h("div", { class: "stops" }, stops),
         hu.stops.length < MAX ? h("div", { class: "row" }, btn("quiet", "Write a clue", addBlank), btn("quiet", "Add a ready-made clue", function () { openStops[hu.stops.length] = true; setCount(hu.stops.length + 1); }, { id: "add" })) : h("p", { class: "note" }, "That's the most a hunt can have: " + MAX + " clues.")),
       h("section", {}, h("h2", {}, "Get ready"),
         h("div", { class: "row" }, btn("quiet", "Print tags", function () { buildTags(); window.print(); }), btn("quiet", "Print my answer list", function () { buildAnswers(); window.print(); }), btn("quiet", "Copy link for another device", copyLink)),

@@ -5,7 +5,7 @@ A riddle hunt with anywhere from 1 to 30 clues. It comes with a Twelve Days of C
 ## Run a hunt
 
 1. Open `index.html`, tap **Grown-ups**, and answer the multiplication question.
-2. Choose how many clues you want. Edit any place, riddle or hint, start from a ready-made idea, or import your own.
+2. Choose how many clues you want. Edit any place, riddle or hint, start from a ready-made idea, or import your own. Drag a clue by its dots, or use **Move up** and **Move down**, to change the order.
 3. Print the tags and leave each one at its hiding place, on a present or on its own. **Print my answer list** gives you a page showing where each one goes.
 4. Tap **Done** and hand the kids the device.
 
