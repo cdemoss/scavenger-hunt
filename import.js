@@ -1,6 +1,6 @@
 // Turns text into clues. No dependencies, and nothing leaves the device.
 //   ClueImport.readFile(file) -> Promise<string>   .txt, .md or .docx to plain text
-//   ClueImport.parse(text)    -> { title, clues: [{ place, riddle, hint, code, subtitle }] }
+//   ClueImport.parse(text)    -> { title, clues: [{ place, riddle, hint, code, subtitle, guessed? }] }
 window.ClueImport = (function () {
   "use strict";
 
@@ -20,12 +20,13 @@ window.ClueImport = (function () {
   var HEADING = new RegExp("^(clue|riddle|day|stop|step|station|question)\\s*(?:#|no\\.?)?\\s*(\\d{1,2}|" + NUMBERS.join("|") + ")\\b\\s*(?:\\([^)]*\\))?\\s*(?:[:.)\\-\\u2013\\u2014]+\\s*(.*))?$", "i");
   var BARE = /^#?(\d{1,2})\s*[.):]\s*(.*)$/;
   // An AI's closing remark. Only looked for after the last clue, so it can't eat a verse in the middle.
-  var CHATTER = /^(let me know|would you like|want me to|feel free|if you'?d like|(i )?hope (this|these|you|the kids)|enjoy (the|your) (hunt|game|day)|have fun (with|hunting)|happy hunting)\b/i;
+  var CHATTER = /^(?:(?:let me know|would you like|want me to|feel free|if you'?d like|(?:i )?hope (?:this|these|you|the kids)|enjoy (?:the|your) (?:hunt|game|day)|have fun (?:with|hunting)|happy hunting)\b|(?:have fun|enjoy|good luck)(?:,? (?:everyone|everybody|kids|all))?[\s!.]*$)/i;
   // These words also turn up inside riddles ("Step 1: go up"), so they only head a clue if the document uses them that way.
   var WEAK = /^(day|stop|step|station)$/;
   var EMOJI = "[\\p{Extended_Pictographic}\\u{1F1E6}-\\u{1F1FF}\\u{1F3FB}-\\u{1F3FF}\\uFE0F\\u200D\\s]+";
   var LEAD_EMOJI = new RegExp("^" + EMOJI, "u"), TAIL_EMOJI = new RegExp(EMOJI + "$", "u");
 
+  function chatter(line) { return CHATTER.test(line.replace(LEAD_EMOJI, "").replace(TAIL_EMOJI, "")); }
   function clean(line) {
     line = line.replace(/[\u00a0\u200b\ufeff]/g, " ").replace(/\u2019/g, "'").trim();
     if (/^([-*_=]\s*){3,}$/.test(line)) return "";
@@ -46,7 +47,8 @@ window.ClueImport = (function () {
   function placeLike(text, kind) {
     var words = text.split(/\s+/).length;
     if (text.length > 40 || /[.!?,;:]$/.test(text) || /\b(i|i'm|i've|i'll|me|we|we're|you|you're|am|is|are|have|has)\b/i.test(text)) return false;
-    return kind === "bare" || kind === "riddle" ? words <= 3 && /^(the|a|an|your|our|my)\s/i.test(text) : words <= 6;
+    if (kind === "bare" || kind === "riddle") return words <= 3 && /^(the|a|an|your|our|my)\s/i.test(text);
+    return words <= 3 || (words <= 6 && /^(the|your|our|my|under|behind|inside|beside|near|next to|on top of|in the|on the|by the)\s/i.test(text));
   }
   function tidy(s) { return s.trim().replace(/^["\u201c]([^"\u201c\u201d]*)["\u201d]$/, "$1").trim(); }
   function finish(c) {
@@ -96,6 +98,8 @@ window.ClueImport = (function () {
       var m, l;
       if (!line) { blank = true; return; }
       var afterBlank = blank; blank = false;
+      // "Where: our house" above "Day 1" describes the whole hunt. It isn't a clue, and doesn't stop "Day 1" from heading one.
+      if ((m = HEADING.exec(line)) && WEAK.test(m[1].toLowerCase()) && /^(1|one)$/i.test(m[2]) && kind === "label" && out.length === 1 && !cur.riddle) { out.pop(); cur = null; kind = ""; }
       if ((m = HEADING.exec(line)) && !(WEAK.test(m[1].toLowerCase()) && kind && kind !== m[1].toLowerCase())) {
         var word = m[1].toLowerCase(), n = Number(m[2]) || NUMBERS.indexOf(m[2].toLowerCase()) + 1, rest = m[3] || "";
         var same = cur && cur.n === n && !cur.riddle;
@@ -115,10 +119,10 @@ window.ClueImport = (function () {
         }
         if (cur && !cur.riddle) line = m[2] || line; // a one-item list under "Clue 1"
       }
+      if (afterBlank && i > last && chatter(line)) { field = "skip"; return; }
       if (field === "title") { title = line; field = "skip"; return; }
       if (cur && field && field in cur && !cur[field]) { cur[field] = line; return; } // the label was on a line of its own
       if (!cur || field === "skip") { if (cur && afterBlank && !cur.riddle) put("riddle", line); return; }
-      if (afterBlank && i > last && CHATTER.test(line)) { field = "skip"; return; }
       if (field === "hint") { if (afterBlank) field = "skip"; else cur.hint += " " + line; return; }
       if (field === "place" || field === "code" || field === "subtitle" || !field) { if (!cur.riddle) put("riddle", line); return; }
       if (field === "lead" && afterBlank && cur.lead.indexOf("\n") < 0) cur.split = true;
@@ -129,10 +133,10 @@ window.ClueImport = (function () {
       if (c.lead) {
         var parts = c.lead.split("\n"), first = parts[0], nameLike = first.length <= 40 && !/[.!?,;]$/.test(first);
         if (c.riddle) { if (!c.place && parts.length === 1) c.place = c.lead; }
-        else if (!c.place && parts.length > 1 && (c.split ? nameLike : placeLike(first, c.kind))) { c.place = first; c.riddle = parts.slice(1).join("\n"); }
+        else if (!c.place && parts.length > 1 && (c.split ? nameLike : placeLike(first, c.kind))) { c.place = first; c.riddle = parts.slice(1).join("\n"); c.guessed = true; }
         else c.riddle = c.lead;
       }
-      return finish(c);
+      return Object.assign(finish(c), c.guessed && { guessed: true }); // guessed: the place came from the heading, so ask the user to check it
     }).filter(useful);
     if (table.length > clues.length || (table.length && !clues.some(function (c) { return c.riddle && c.place; }))) clues = table;
 
@@ -143,7 +147,7 @@ window.ClueImport = (function () {
       var counted = groups.every(function (g) { return /^\d{1,2}\s/.test(g); });
       if (counted) groups = groups.map(function (g) { return g.replace(/^\d{1,2}\s+/, ""); });
       clues = groups.map(function (g) { return finish({ place: "", riddle: g, hint: "", code: "" }); })
-        .filter(function (c) { return c.riddle && !CHATTER.test(c.riddle); });
+        .filter(function (c) { return c.riddle && !chatter(c.riddle); });
     }
     return { title: tidy(title), clues: clues };
   }

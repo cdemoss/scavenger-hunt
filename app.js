@@ -72,14 +72,17 @@
   // Compare secret words by letters and numbers only, so spaces, case and accents don't matter.
   function letters(v) { return v.normalize("NFKD").replace(/[^\p{L}\p{N}]/gu, "").toUpperCase(); }
 
-  // A clue's own word, or the event's word for this position, or STAR1, STAR2... if another clue already has that one.
+  // A clue's own word, or the built-in one for this position. One clue's word never changes another's: problems() reports a clash.
   function codeFor(h, i) {
-    var s = h.stops[i], base = EVENTS[h.event].stops[i], n = i + 1;
-    if (letters(s.code)) return s.code.trim();
-    var taken = function (c) { return h.stops.some(function (o) { return letters(o.code) === letters(c); }); };
-    var word = base ? base.code : "STAR" + n;
-    while (taken(word)) word = "STAR" + n++;
-    return word;
+    var s = h.stops[i], base = EVENTS[h.event].stops[i];
+    return letters(s.code) ? s.code.trim() : base ? base.code : "STAR" + (i + 1);
+  }
+  // Once any clue has a saved word, save one for each new clue too, so it can't match a word already in use.
+  function giveWord(h, i) {
+    if (letters(h.stops[i].code) || !h.stops.some(function (s) { return letters(s.code); })) return;
+    var used = h.stops.map(function (_, k) { return k === i ? "" : letters(codeFor(h, k)); }), word = codeFor(h, i), n = i + 1;
+    while (used.indexOf(letters(word)) >= 0) word = "STAR" + n++;
+    h.stops[i].code = word;
   }
 
   function stopInfo(h, i) {
@@ -106,7 +109,7 @@
   }
 
   function problems(h) {
-    var out = [], seen = {};
+    var out = [], seen = {}, words = {};
     h.stops.forEach(function (s, i) {
       var n = stopLabel(i), info = stopInfo(h, i);
       if (!info.place.trim()) out.push(n + " needs a hiding place.");
@@ -114,6 +117,10 @@
       var k = info.place.trim().toLowerCase();
       if (k && seen[k]) out.push(n + " and " + seen[k] + " both use " + info.place + ".");
       else if (k) seen[k] = n;
+      if (!h.codes) return;
+      var w = letters(info.code);
+      if (own(words, w)) out.push(n + " and " + words[w] + " have the same secret word, " + info.code + ". Change one of them.");
+      else words[w] = n;
     });
     return out;
   }
@@ -339,8 +346,11 @@
     function setCount(v) {
       var had = hu.stops.length;
       v = Math.max(MIN, Math.min(MAX, Math.round(Number(v)) || had));
-      if (v < had && written(hu.stops.slice(v)) && !window.confirm("This removes clues you wrote yourself. Remove them?")) v = had;
-      while (hu.stops.length < v) hu.stops.push(defaultStop(hu.event, hu.stops.length, hu.stops));
+      if (v < had && written(hu.stops.slice(v))) {
+        if (!window.confirm("This removes clues you wrote yourself. Remove them?")) v = had;
+        pressing = false; // the question swallows the end of the press that opened it
+      }
+      while (hu.stops.length < v) { hu.stops.push(defaultStop(hu.event, hu.stops.length, hu.stops)); giveWord(hu, hu.stops.length - 1); }
       hu.stops.length = v;
       if (v > had) grew(had);
       if (p.at >= v) Object.assign(p, { at: v - 1, phase: "done", hints: 0 }); // everything left is already solved
@@ -350,6 +360,7 @@
     function addBlank() {
       var had = hu.stops.length;
       hu.stops.push({ spot: "custom", place: "", riddle: "", hint: "", code: "" });
+      giveWord(hu, had);
       openStops[had] = true;
       grew(had); redraw();
       document.getElementById("place" + had).focus();
@@ -383,7 +394,7 @@
       var grip = x.currentTarget, rows = Array.prototype.slice.call(document.querySelectorAll(".stop")), row = rows[from];
       var boxes = rows.map(function (r) { var b = r.getBoundingClientRect(); return { mid: b.top + window.scrollY + b.height / 2, height: b.height }; });
       var step = rows[1] ? boxes[from].height + parseFloat(getComputedStyle(row.parentNode).rowGap) : 0;
-      var startY = x.clientY + window.scrollY, y = x.clientY, to = from, live = true;
+      var startY = x.clientY + window.scrollY, y = x.clientY, to = from, live = true, moved = false;
       function place() {
         var dy = y + window.scrollY - startY, mid = boxes[from].mid + dy;
         to = from;
@@ -395,6 +406,7 @@
       }
       function scroll() {
         if (!live) return;
+        if (!moved) return requestAnimationFrame(scroll); // a press alone never moves anything
         var edge = 80, speed = y < edge ? y - edge : y > window.innerHeight - edge ? y - window.innerHeight + edge : 0;
         if (speed) { window.scrollBy(0, speed / 6); place(); }
         requestAnimationFrame(scroll);
@@ -405,14 +417,14 @@
         document.removeEventListener("keydown", cancel, true);
         rows.forEach(function (r) { r.style.transform = ""; r.classList.remove("dragging"); });
         row.parentNode && row.parentNode.classList.remove("sorting");
-        if (commit) moveStop(from, to, "grip-drag");
+        if (commit && moved) moveStop(from, to, "grip-drag");
       }
       function cancel(k) { if (k.key === "Escape") { k.preventDefault(); stop(false); } }
       x.preventDefault();
       grip.focus({ preventScroll: true });
       grip.setPointerCapture(x.pointerId);
       row.classList.add("dragging"); row.parentNode.classList.add("sorting");
-      grip.onpointermove = function (m) { if (live) { y = m.clientY; place(); } };
+      grip.onpointermove = function (m) { if (!live) return; if (Math.abs(m.clientY - x.clientY) > 4) moved = true; if (moved) { y = m.clientY; place(); } };
       grip.onpointerup = function () { stop(true); };
       grip.onpointercancel = grip.onlostpointercapture = function () { stop(false); };
       document.addEventListener("keydown", cancel, true);
@@ -580,6 +592,7 @@
       var had = replace ? 0 : hu.stops.length;
       var added = r.clues.slice(0, MAX - had).map(function (c) { return { spot: "custom", place: c.place, riddle: c.riddle, hint: c.hint, code: c.code, subtitle: c.subtitle || null }; });
       var next = cleanHunt(Object.assign({}, hu, { stops: (replace ? [] : hu.stops).concat(added), title: replace && r.title ? r.title : hu.title }));
+      for (var i = had; i < next.stops.length; i++) giveWord(next, i);
       state.hunts[state.active] = next;
       if (replace) state.progress[state.active] = freshProgress();
       else if (prog().phase === "done") Object.assign(prog(), { at: had, phase: "clue", hints: 0 });
@@ -593,7 +606,7 @@
         total > MAX && h("p", { class: "warn" }, "A hunt can have " + MAX + " clues, so only the first " + MAX + " will be used."),
         gaps > 0 && h("p", { class: "warn" }, clues(gaps) + (gaps === 1 ? " is" : " are") + " missing a place or a riddle. You can fill that in after importing."),
         h("ol", { class: "found-clues" }, r.clues.slice(0, MAX).map(function (c) {
-          return h("li", {}, h("strong", {}, c.place || "No hiding place yet"), c.subtitle && h("p", { class: "note" }, "Subtitle: " + c.subtitle), h("p", {}, c.riddle || "No riddle yet"), c.hint && h("p", { class: "note" }, "Hint: " + c.hint), hu.codes && c.code && h("p", { class: "note" }, "Secret word: " + c.code));
+          return h("li", {}, h("strong", {}, c.place || "No hiding place yet"), c.guessed && h("p", { class: "note" }, "I took this place from the heading. If it's part of the riddle, fix it after importing."), c.subtitle && h("p", { class: "note" }, "Subtitle: " + c.subtitle), h("p", {}, c.riddle || "No riddle yet"), c.hint && h("p", { class: "note" }, "Hint: " + c.hint), hu.codes && c.code && h("p", { class: "note" }, "Secret word: " + c.code));
         })),
         btn("primary", "Replace my " + clues(hu.stops.length), function () { use(true); }),
         room > 0 && btn("quiet", total > room ? "Add the first " + room + " after my clues" : "Add after my clues", function () { use(false); }));
