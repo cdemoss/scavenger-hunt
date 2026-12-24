@@ -1,4 +1,4 @@
-# Scavenger Hunt
+# BYSH: Build Your Scavenger Hunt
 
 A riddle hunt with anywhere from 1 to 30 clues. It comes with a Twelve Days of Christmas hunt, plus birthday, Easter and any-day hunts. It's a plain web page: nothing to install and nothing to build.
 
@@ -6,7 +6,7 @@ A riddle hunt with anywhere from 1 to 30 clues. It comes with a Twelve Days of C
 
 1. Open `index.html`, tap **Grown-ups**, and answer the multiplication question.
 2. Choose how many clues you want. Edit any place, riddle or hint, start from a ready-made idea, or import your own. Drag a clue by its dots, or use **Move up** and **Move down**, to change the order.
-3. Print the tags and leave each one at its hiding place, on a present or on its own. **Print my answer list** gives you a page showing where each one goes.
+3. Tap **Print clue sheet**, cut out the tags and leave each one at its hiding place, on a present or on its own. **Print answer sheet** gives you a page showing where each one goes. Both are titled with your hunt title, or the occasion and today's date if you haven't set one.
 4. Tap **Done** and hand the kids the device.
 
 To stop kids skipping ahead, set **To move on, kids** to the secret word option. Each tag then carries a word they must type in, and you can change the words under **Your clues**.

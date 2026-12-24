@@ -458,6 +458,7 @@
     warn(); buildTags();
 
     return [
+      h("p", { class: "brand" }, h("strong", {}, APP), " Build Your Scavenger Hunt"),
       h("header", {}, h("h1", { tabindex: "-1" }, "Set up the hunt"), btn("quiet", "Done", function () {
         var gaps = unfinished(hu);
         if (gaps.length && !window.confirm("This hunt isn't finished:\n\n" + gaps.join("\n") + "\n\nLeave setup anyway?")) return;
@@ -480,8 +481,8 @@
         warnBox, h("p", { id: "moved", class: "sr", role: "status" }), h("div", { class: "stops" }, stops),
         hu.stops.length < MAX ? h("div", { class: "row" }, btn("quiet", "Write a clue", addBlank), btn("quiet", "Add a ready-made clue", function () { openStops[hu.stops.length] = true; setCount(hu.stops.length + 1); }, { id: "add" })) : h("p", { class: "note" }, "That's the most a hunt can have: " + MAX + " clues.")),
       h("section", {}, h("h2", {}, "Get ready"),
-        h("div", { class: "row" }, btn("quiet", "Print tags", function () { buildTags(); window.print(); }), btn("quiet", "Print my answer list", function () { buildAnswers(); window.print(); }), btn("quiet", "Copy link for another device", copyLink)),
-        h("p", { class: "note" }, (hu.codes ? "Each tag has its clue number and secret word. " : "Each tag has its clue number. ") + "The answer list is for you: it shows where each tag goes" + (hu.codes ? " and its secret word." : ".")),
+        h("div", { class: "row" }, btn("quiet", "Print clue sheet", function () { printSheet(buildTags); }), btn("quiet", "Print answer sheet", function () { printSheet(buildAnswers); }), btn("quiet", "Copy link for another device", copyLink)),
+        h("p", { class: "note" }, "The clue sheet has a tag to cut out for each clue, with its number" + (hu.codes ? " and secret word" : "") + ". The answer sheet is for you: it shows where each tag goes" + (hu.codes ? " and its secret word." : ".")),
         linkMsg, h("p", { class: "note" }, "The link contains the answers, so send it only to grown-ups. Progress stays on each device.")),
       started && h("section", {}, h("h2", {}, "Hunt in progress"),
         field("Jump to", select("jump", jump, p.at, function (v) { state.progress[state.active] = { at: Number(v), phase: "clue", hints: 0 }; redraw(); })),
@@ -567,18 +568,36 @@
     ];
   }
 
+  var APP = "BYSH", sheetTitle = "", sheet = buildTags; // sheet: whichever one was built last
+
+  // "Grandma's Hunt - Clue Sheet", or "Christmas Scavenger Hunt_12-24-2026 - Clue Sheet" if the hunt has no title.
+  function nameSheet(kind) {
+    var d = new Date(), two = function (n) { return (n < 10 ? "0" : "") + n; };
+    var occasion = state.active === "treasure" ? "" : ev().name + " "; // "Any day" isn't an occasion
+    var name = hunt().title.trim() || occasion + "Scavenger Hunt_" + two(d.getMonth() + 1) + "-" + two(d.getDate()) + "-" + d.getFullYear();
+    return sheetTitle = name + " - " + kind;
+  }
+
+  // Browsers print the page title at the top of the paper and use it to name a saved PDF.
+  function printSheet(build) { build(); document.title = sheetTitle; window.print(); }
+  window.addEventListener("beforeprint", function () { sheet(); document.title = sheetTitle; });
+  window.addEventListener("afterprint", function () { setTimeout(function () { document.title = APP; }, 1000); });
+
   function buildTags() {
-    var hu = hunt();
-    document.getElementById("tags").replaceChildren.apply(document.getElementById("tags"), hu.stops.map(function (_, i) {
+    sheet = buildTags;
+    var hu = hunt(), head = h("h1", { class: "sheet" }, nameSheet("Clue Sheet"));
+    document.getElementById("tags").replaceChildren.apply(document.getElementById("tags"), [head].concat(hu.stops.map(function (_, i) {
       var s = stopInfo(hu, i);
       return h("div", { class: "ptag" }, h("b", {}, stopLabel(i)), s.verse && h("i", {}, s.verse), hu.codes && h("span", {}, "Secret word: ", h("strong", {}, s.code)));
-    }));
+    })));
   }
 
   function buildAnswers() {
+    sheet = buildAnswers;
     var hu = hunt(), heads = ["Clue", "Hiding place"].concat(hu.codes ? ["Secret word"] : [], ["Riddle"]);
     document.getElementById("tags").replaceChildren(h("div", { class: "answers" },
-      h("h1", {}, (hu.title.trim() || ev().title) + ": answers for grown-ups"),
+      h("h1", { class: "sheet" }, nameSheet("Answer Sheet")),
+      h("p", {}, "For grown-ups only"),
       h("table", {}, h("thead", {}, h("tr", {}, heads.map(function (t) { return h("th", {}, t); }))),
         h("tbody", {}, hu.stops.map(function (_, i) {
           var s = stopInfo(hu, i);
@@ -614,7 +633,7 @@
     root.classList.toggle("setup-page", paper);
     document.body.classList.toggle("light", state.active === "easter");
     app.classList.toggle("setup", paper);
-    document.title = hunt().title.trim() || ev().title;
+    document.title = APP;
     var content = view === "setup" ? setup() : view === "bring" ? bringView() : view === "gate" ? gate() : view === "import" ? importView() : play();
     app.replaceChildren.apply(app, [].concat(content).filter(Boolean));
     var screen = view === "play" ? "play" + prog().phase + prog().at : view, same = screen === lastScreen;
