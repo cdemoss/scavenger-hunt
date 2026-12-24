@@ -41,7 +41,7 @@ Set up on one device, then use **Copy link for another device** to move the hunt
 
 - `data/events.js`: occasions, with their colors, wording and stops. Copy a block to add one.
 - `data/spots.js`: the ready-made ideas, each with easy, medium and hard riddles.
-- `tags.js`: the printed tags' colors, borders and pictures. Grown-ups can change them under **Tag style**.
+- `tags.js`: the printed tags' colors, borders and pictures. Grown-ups can change them, and add their own photos, under **Tag style**. Photos are saved only on that device and are not part of the share link.
 - `import.js`: turns text and Word files into clues.
 - `app.js`, `styles.css`: the game itself.
 

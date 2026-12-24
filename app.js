@@ -45,6 +45,37 @@
 
   function freshProgress() { return { at: 0, phase: "cover", hints: 0 }; }
 
+  // Photos for the tags. Kept apart from the hunt so they never go into a share link.
+  var PHOTOS = "scavenger-hunt-photos-v1", MAX_PHOTOS = 6, photoMsg = "";
+  var photos = loadPhotos();
+  function isPhoto(v) { return typeof v === "string" && /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(v); }
+  function loadPhotos() {
+    var out = {}, raw = null;
+    try { raw = JSON.parse(localStorage.getItem(PHOTOS)); } catch (e) { /* storage off or damaged */ }
+    Object.keys(EVENTS).forEach(function (id) { out[id] = raw && Array.isArray(raw[id]) ? raw[id].filter(isPhoto).slice(0, MAX_PHOTOS) : []; });
+    return out;
+  }
+  function savePhotos() {
+    try { localStorage.setItem(PHOTOS, JSON.stringify(photos)); return true; } catch (e) { return false; }
+  }
+  // Crop to a square and shrink, so a phone photo takes very little room.
+  function shrink(file) {
+    return new Promise(function (ok, fail) {
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () {
+        var side = Math.min(img.naturalWidth, img.naturalHeight), c = document.createElement("canvas");
+        c.width = c.height = 400;
+        var g = c.getContext("2d");
+        g.fillStyle = "#fff"; g.fillRect(0, 0, 400, 400);
+        g.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, 400, 400);
+        URL.revokeObjectURL(url);
+        ok(c.toDataURL("image/jpeg", 0.82));
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); fail(); };
+      img.src = url;
+    });
+  }
+
   var stored = null; // what this tab last read from or wrote to storage
   function load() {
     var s = { active: "christmas", hunts: {}, progress: {} }, raw = null;
@@ -528,6 +559,18 @@
     var started = p.phase !== "cover";
     var jump = hu.stops.map(function (_, i) { return [i, stopLabel(i)]; });
     warn(); buildTags(); showSample();
+    function addPhotos(x) {
+      var files = Array.prototype.slice.call(x.target.files), id = hu.event, failed = 0;
+      Promise.all(files.map(function (f) { return shrink(f).catch(function () { failed++; return null; }); })).then(function (found) {
+        var good = found.filter(Boolean), before = photos[id], room = MAX_PHOTOS - before.length;
+        photos[id] = before.concat(good.slice(0, room));
+        photoMsg = failed ? "Some files couldn't be read. Try a JPEG or PNG." : good.length > room ? "Only " + MAX_PHOTOS + " photos fit." : "";
+        if (!savePhotos()) { photos[id] = before; photoMsg = "There isn't room on this device to save that."; }
+        else if (good.length) state.hunts[id].tag.picture = "photos";
+        save(); render();
+      });
+    }
+    var mine = photos[hu.event];
     var looks = { auto: "Match the occasion" };
     Object.keys(window.TagArt.themes).forEach(function (k) { looks[k] = EVENTS[k].name; });
     looks.ink = "Black and white (saves ink)";
@@ -554,6 +597,12 @@
       h("section", {}, h("h2", {}, "Tag style"),
         h("p", { class: "note" }, "Each occasion has its own look. Change any part of it."),
         h("div", { class: "two" }, style("colors", "Colors", looks), style("border", "Border", window.TagArt.borders), style("picture", "Pictures", window.TagArt.pictures), style("font", "Lettering", window.TagArt.fonts)),
+        field("Add your own photos (up to " + MAX_PHOTOS + ")", h("input", { id: "photos", type: "file", accept: "image/*", multiple: true, disabled: mine.length >= MAX_PHOTOS, onchange: addPhotos })),
+        h("p", { class: "note" }, "Photos are cropped to a circle from the middle. They stay on this device and don't go with the share link, so print from here. Don't use one that gives away a hiding place."),
+        photoMsg && h("p", { class: "warn", role: "alert" }, photoMsg),
+        mine.length > 0 && h("div", { class: "photos" }, mine.map(function (src, i) {
+          return h("figure", {}, h("img", { src: src, alt: "Photo " + (i + 1) }), btn("link", "Remove", function () { mine.splice(i, 1); photoMsg = ""; savePhotos(); render(); }, { "aria-label": "Remove photo " + (i + 1) }));
+        })),
         sample),
       h("section", {}, h("h2", {}, "Get ready"),
         h("div", { class: "row" }, btn("quiet", "Print clue sheet", function () { printSheet(buildTags); }), btn("quiet", "Print answer sheet", function () { printSheet(buildAnswers); }), btn("quiet", "Copy link for another device", copyLink)),
@@ -670,7 +719,7 @@
   // One printed tag: the drawing from tags.js with this clue's words on top.
   function tagFor(hu, i) {
     var s = stopInfo(hu, i), art = h("div", { class: "art" });
-    art.innerHTML = window.TagArt.draw(hu.tag, hu.event, i);
+    art.innerHTML = window.TagArt.draw(hu.tag, hu.event, i, photos[hu.event]);
     var tag = h("div", { class: "ptag font-" + hu.tag.font }, art,
       h("div", { class: "words" + (s.verse.length > 90 ? " long" : "") }, h("b", {}, stopLabel(i)),
         s.verse && h("i", {}, s.verse.split(/(\S+-\S+)/).map(function (t, k) { return k % 2 ? h("span", {}, t) : t; }))),
