@@ -110,6 +110,7 @@ button:disabled { opacity: .4; cursor: default; }
   #tags { display: grid; grid-template-columns: 1fr 1fr; gap: .25in; }
   .ptag { border: 1.5pt dashed #555; padding: .3in .25in; text-align: center; break-inside: avoid; min-height: 2in; display: flex; flex-direction: column; justify-content: center; gap: .08in; }
   .ptag b { font: 700 26pt var(--story); } .ptag i { font: italic 12pt var(--story); } .ptag span { font: 12pt var(--plain); }
+  .ptag i { text-wrap: balance; } .ptag i span { font: inherit; white-space: nowrap; } /* keep "a-laying" on one line */
   .ptag strong { font-size: 17pt; letter-spacing: .06em; }
   .answers { grid-column: 1 / -1; }
   .sheet { grid-column: 1 / -1; margin: 0; font-size: 18pt; overflow-wrap: anywhere; }

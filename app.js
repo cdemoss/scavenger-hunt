@@ -588,7 +588,7 @@
     var hu = hunt(), head = h("h1", { class: "sheet" }, nameSheet("Clue Sheet"));
     document.getElementById("tags").replaceChildren.apply(document.getElementById("tags"), [head].concat(hu.stops.map(function (_, i) {
       var s = stopInfo(hu, i);
-      return h("div", { class: "ptag" }, h("b", {}, stopLabel(i)), s.verse && h("i", {}, s.verse), hu.codes && h("span", {}, "Secret word: ", h("strong", {}, s.code)));
+      return h("div", { class: "ptag" }, h("b", {}, stopLabel(i)), s.verse && h("i", {}, s.verse.split(/(\S+-\S+)/).map(function (t, k) { return k % 2 ? h("span", {}, t) : t; })), hu.codes && h("span", {}, "Secret word: ", h("strong", {}, s.code)));
     })));
   }
 
