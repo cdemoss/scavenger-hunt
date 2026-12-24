@@ -1,0 +1,97 @@
+:root {
+  --ground: #12352b; --onGround: #f7efd9; --tag: #fbf4e1; --ink: #2b2119;
+  --accent: #a8232d; --onAccent: #fff; --token: #eab63e; --onToken: #3a2708; --dim: #2c5546;
+  --story: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --plain: ui-rounded, "SF Pro Rounded", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+html { background: var(--ground); }
+body { margin: 0; color: var(--onGround); background: var(--ground); font: 1.125rem/1.5 var(--plain); -webkit-text-size-adjust: 100%; }
+#app { min-height: 100dvh; max-width: 46rem; margin: 0 auto; display: flex; flex-direction: column;
+  padding: max(.75rem, env(safe-area-inset-top)) 1.25rem max(1.25rem, env(safe-area-inset-bottom)); }
+#tags { display: none; }
+h1, h2, p { margin: 0; }
+h1 { font-family: var(--story); font-weight: 700; line-height: 1.1; text-wrap: balance; }
+h1:focus { outline: none; }
+:focus-visible { outline: 3px solid var(--token); outline-offset: 3px; }
+
+/* Garland: one ornament per stop, lit as presents are found */
+.garland { width: 100%; height: auto; display: block; overflow: visible; }
+.garland .string { fill: none; stroke: var(--onGround); stroke-opacity: .45; stroke-width: 2; }
+.garland .orn { fill: var(--dim); }
+.garland .num { fill: var(--onGround); font: 700 15px var(--plain); text-anchor: middle; }
+.garland .lit .orn { fill: var(--token); }
+.garland .lit .num { fill: var(--onToken); }
+.garland .now .orn { stroke: var(--token); stroke-width: 3; }
+.garland .stem { stroke: var(--onGround); stroke-opacity: .6; stroke-width: 2; fill: none; }
+.garland .fresh { transform-box: fill-box; transform-origin: 50% 0; animation: swing 1.3s ease-out; }
+@keyframes swing { 0% { transform: rotate(0) } 20% { transform: rotate(16deg) } 45% { transform: rotate(-11deg) } 70% { transform: rotate(6deg) } 100% { transform: rotate(0) } }
+
+.stage { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 1.5rem; padding: 1.5rem 0; }
+.cover h1 { font-size: clamp(2.5rem, 9vw, 4.25rem); }
+.cover p { font-size: 1.25rem; max-width: 32ch; }
+.names { font-family: var(--story); font-style: italic; font-size: 1.5rem; color: var(--token); }
+.light .names { color: var(--accent); }
+
+/* The gift tag that carries each riddle */
+.tag { position: relative; background: var(--tag); color: var(--ink); padding: 3.5rem clamp(1.25rem, 5vw, 2.5rem) 2rem;
+  clip-path: polygon(2.5rem 0, calc(100% - 2.5rem) 0, 100% 2.5rem, 100% 100%, 0 100%, 0 2.5rem); }
+.tag::before { content: ""; position: absolute; top: 1rem; left: 50%; width: 1.25rem; height: 1.25rem; margin-left: -.625rem;
+  border-radius: 50%; background: var(--ground); box-shadow: 0 0 0 4px var(--token); }
+.verse { font-family: var(--story); font-style: italic; font-size: 1.125rem; }
+.verse strong { font-weight: 400; display: block; color: var(--accent); }
+.riddle { font-size: clamp(1.625rem, 5.5vw, 2.25rem); line-height: 1.25; margin: 1rem 0 0; }
+.hints { margin-top: 1.25rem; display: grid; gap: .75rem; }
+.hints:empty { display: none; }
+.hint { border-top: 2px dashed var(--accent); padding-top: .75rem; font-size: 1.25rem; }
+
+button, .btn { font: 600 1.125rem/1.2 var(--plain); min-height: 3rem; padding: .75rem 1.25rem; border-radius: .75rem; border: 2px solid transparent; cursor: pointer; touch-action: manipulation; }
+.primary { background: var(--token); color: var(--onToken); font-size: 1.375rem; min-height: 4rem; width: 100%; }
+.quiet { background: transparent; color: var(--onGround); border-color: currentColor; }
+.link { background: none; color: inherit; text-decoration: underline; text-underline-offset: .2em; padding: .5rem; font-weight: 500; font-size: 1rem; }
+button:active { transform: translateY(1px); }
+.row { display: flex; flex-wrap: wrap; gap: .75rem; }
+.row > .quiet { flex: 1 1 9rem; }
+.foot { text-align: center; }
+.codeform { display: grid; gap: .75rem; }
+.codeform input { text-transform: uppercase; font-size: 1.5rem; text-align: center; }
+.msg:empty { display: none; }
+.found { text-align: center; align-items: center; }
+.found h1 { font-size: clamp(2.5rem, 10vw, 4rem); }
+.found p { font-size: 1.375rem; max-width: 26ch; }
+.bigorn { width: 9rem; height: auto; }
+.bigorn .orn { fill: var(--token); } .bigorn .num { fill: var(--onToken); font: 700 15px var(--plain); text-anchor: middle; }
+.bigorn .stem { stroke: var(--onGround); stroke-width: 2; fill: none; }
+.bigorn { transform-origin: 50% 0; animation: swing 1.3s ease-out; }
+
+/* Grown-ups' setup */
+.setup { --line: #cfd4d1; background: #fff; color: #1d2522; max-width: 46rem; }
+.setup-page, .setup-page body { background: #fff; }
+.setup :focus-visible { outline-color: #1c6b52; }
+.setup h1 { font-size: 2rem; } .setup h2 { font-size: 1.25rem; line-height: 1.3; }
+.setup header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding-bottom: 1rem; }
+.setup section { border-top: 1px solid var(--line); padding: 1.5rem 0; display: grid; gap: 1rem; }
+.setup .link { color: #1c5c47; }
+label { display: grid; gap: .25rem; font-weight: 600; font-size: 1rem; }
+input, select, textarea { font: 400 1.125rem/1.4 var(--plain); width: 100%; min-height: 3rem; padding: .5rem .75rem; border: 1px solid #7b8782; border-radius: .5rem; background: #fff; color: #1d2522; }
+textarea { min-height: 6rem; resize: vertical; }
+.two { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }
+.note { font-size: 1rem; color: #4c5853; }
+.stop { border: 1px solid var(--line); border-radius: .75rem; }
+.stop summary { padding: .875rem 1rem; cursor: pointer; font-weight: 600; min-height: 3rem; }
+.stop summary span { font-weight: 400; color: #4c5853; }
+.stop > div { padding: 0 1rem 1rem; display: grid; gap: 1rem; }
+.warn { background: #fdecc8; color: #4a3200; padding: .75rem 1rem; border-radius: .5rem; font-size: 1rem; }
+.setup .primary { background: #1c5c47; color: #fff; }
+.setup .quiet { color: #1c5c47; }
+.gate { max-width: 22rem; margin: auto; display: grid; gap: 1rem; }
+
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+
+@media print {
+  html, body, .setup-page, .setup-page body { background: #fff; color: #000; }
+  #app { display: none; }
+  #tags { display: grid; grid-template-columns: 1fr 1fr; gap: .25in; }
+  .ptag { border: 1.5pt dashed #555; padding: .3in .25in; text-align: center; break-inside: avoid; min-height: 2in; display: flex; flex-direction: column; justify-content: center; gap: .08in; }
+  .ptag b { font: 700 26pt var(--story); } .ptag i { font: italic 12pt var(--story); } .ptag span { font: 700 15pt var(--plain); letter-spacing: .1em; }
+}

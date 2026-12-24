@@ -1,0 +1,370 @@
+(function () {
+  "use strict";
+  var EVENTS = window.EVENTS, SPOTS = window.SPOTS;
+  var KEY = "scavenger-hunt-v1", MIN = 3, MAX = 12;
+  var app = document.getElementById("app");
+  var openStops = {};     // which stops are expanded in setup
+  var view = "play";      // play | gate | setup | import
+  var incoming = null;
+
+  /* ---------- data ---------- */
+
+  function str(v, max) { return typeof v === "string" ? v.slice(0, max) : ""; }
+  function own(o, k) { return typeof k === "string" && Object.prototype.hasOwnProperty.call(o, k); }
+
+  function defaultStop(eventId, i) {
+    var base = EVENTS[eventId].stops[i];
+    if (base) return { spot: base.spot, place: "", riddle: "", hint: "" };
+    return { spot: "custom", place: "", riddle: "", hint: "" };
+  }
+
+  function defaultHunt(eventId) {
+    return { event: eventId, title: "", kids: "", level: "easy", codes: false,
+      stops: EVENTS[eventId].stops.map(function (_, i) { return defaultStop(eventId, i); }) };
+  }
+
+  // Everything loaded from storage or a link passes through here.
+  function cleanHunt(raw) {
+    if (!raw || typeof raw !== "object" || !own(EVENTS, raw.event) || !Array.isArray(raw.stops)) return null;
+    var stops = raw.stops.slice(0, MAX).map(function (s) {
+      s = s || {};
+      return { spot: own(SPOTS, s.spot) ? s.spot : "custom", place: str(s.place, 80), riddle: str(s.riddle, 600), hint: str(s.hint, 300) };
+    });
+    while (stops.length < MIN) stops.push(defaultStop(raw.event, stops.length));
+    return { event: raw.event, title: str(raw.title, 80), kids: str(raw.kids, 80),
+      level: ["easy", "medium", "hard"].indexOf(raw.level) >= 0 ? raw.level : "easy", codes: raw.codes === true, stops: stops };
+  }
+
+  function freshProgress() { return { at: 0, phase: "cover", hints: 0 }; }
+
+  function load() {
+    var s = { active: "christmas", hunts: {}, progress: {} }, raw = null;
+    try { raw = JSON.parse(localStorage.getItem(KEY)); } catch (e) { /* storage off or damaged: use defaults */ }
+    if (raw && typeof raw === "object") {
+      if (own(EVENTS, raw.active)) s.active = raw.active;
+      Object.keys(EVENTS).forEach(function (id) {
+        var h = cleanHunt(raw.hunts && raw.hunts[id]);
+        if (!h) return;
+        s.hunts[id] = h;
+        var p = raw.progress && raw.progress[id];
+        if (p && Number.isInteger(p.at) && p.at >= 0 && p.at < h.stops.length && ["cover", "clue", "found", "done"].indexOf(p.phase) >= 0)
+          s.progress[id] = { at: p.at, phase: p.phase, hints: p.hints === 1 || p.hints === 2 ? p.hints : 0 };
+      });
+    }
+    return s;
+  }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* still playable without saving */ } }
+
+  var state = load();
+  function hunt() { return state.hunts[state.active] || (state.hunts[state.active] = defaultHunt(state.active)); }
+  function prog() { return state.progress[state.active] || (state.progress[state.active] = freshProgress()); }
+  function ev() { return EVENTS[state.active]; }
+
+  function stopInfo(h, i) {
+    var s = h.stops[i], e = EVENTS[h.event], base = e.stops[i] || {}, spot = SPOTS[s.spot];
+    return {
+      place: spot ? spot.name : s.place,
+      riddle: s.riddle.trim() || (spot ? spot[h.level] : ""),
+      hint: s.hint.trim() || (spot ? spot.hint : ""),
+      tip: spot ? spot.tip : "",
+      verse: base.verse || "",
+      twist: s.spot === base.spot && !s.riddle.trim() ? base.twist || "" : "",
+      code: base.code || "STAR" + (i + 1)
+    };
+  }
+
+  function problems(h) {
+    var out = [], seen = {};
+    h.stops.forEach(function (s, i) {
+      var n = EVENTS[h.event].stopWord + " " + (i + 1), info = stopInfo(h, i);
+      if (!info.place.trim()) out.push(n + " needs a hiding place.");
+      if (!info.riddle) out.push(n + " needs a riddle.");
+      var k = info.place.trim().toLowerCase();
+      if (k && seen[k]) out.push(n + " and " + seen[k] + " both use " + info.place + ".");
+      else if (k) seen[k] = n;
+    });
+    return out;
+  }
+
+  /* ---------- share links: the hunt lives in the #fragment, which browsers never send to a server ---------- */
+
+  function encode(h) {
+    var bytes = new TextEncoder().encode(JSON.stringify(h)), bin = "";
+    bytes.forEach(function (b) { bin += String.fromCharCode(b); });
+    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+  function decode(t) {
+    try {
+      var bin = atob(t.replace(/-/g, "+").replace(/_/g, "/"));
+      return cleanHunt(JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, function (c) { return c.charCodeAt(0); }))));
+    } catch (e) { return null; }
+  }
+  function readHash() {
+    var m = /^#hunt=([\w-]+)$/.exec(location.hash);
+    if (!m) return;
+    incoming = decode(m[1]);
+    view = "import";
+    try { history.replaceState(null, "", location.pathname + location.search); } catch (e) { /* some file:// contexts */ }
+  }
+
+  /* ---------- tiny DOM helper: text is always set as text, never as HTML ---------- */
+
+  function h(tag, props) {
+    var el = document.createElement(tag);
+    Object.keys(props || {}).forEach(function (k) {
+      var v = props[k];
+      if (v == null || v === false) return;
+      if (k.slice(0, 2) === "on") el.addEventListener(k.slice(2), v);
+      else if (k === "value") el.value = v;
+      else el.setAttribute(k, v === true ? "" : v);
+    });
+    Array.prototype.slice.call(arguments, 2).forEach(function add(c) {
+      if (Array.isArray(c)) c.forEach(add);
+      else if (c != null && c !== false) el.append(c);
+    });
+    return el;
+  }
+  function btn(cls, text, fn, extra) { return h("button", Object.assign({ type: "button", class: cls, onclick: fn }, extra), text); }
+
+  /* ---------- ornaments ---------- */
+
+  var SHAPES = {
+    pear: "M0 6C6 6 7 13 8 18C9 24 16 27 16 36C16 45 9 50 0 50S-16 45-16 36C-16 27-9 24-8 18C-7 13-6 6 0 6Z",
+    balloon: "M0 6C11 6 17 14 17 24C17 34 8 43 3 46L6 51H-6L-3 46C-8 43-17 34-17 24C-17 14-11 6 0 6Z",
+    egg: "M0 6C9 6 16 21 16 32C16 43 9 50 0 50S-16 43-16 32C-16 21-9 6 0 6Z",
+    coin: "M0 8A20 20 0 1 1 0 48A20 20 0 1 1 0 8Z"
+  };
+  var NUM_Y = { pear: 41, balloon: 29, egg: 36, coin: 33 };
+  function ornSvg(token, n) {
+    return '<path class="stem" d="M0 -4V8"/><path class="orn" d="' + SHAPES[token] + '"/><text class="num" y="' + NUM_Y[token] + '">' + n + "</text>";
+  }
+  function garland(total, lit, now, fresh) {
+    var per = total > 6 ? Math.ceil(total / 2) : total, rows = total > 6 ? 2 : 1, W = 380, out = "";
+    for (var r = 0; r < rows; r++) {
+      var y0 = 8 + r * 80, n = Math.min(per, total - r * per);
+      out += '<path class="string" d="M0 ' + y0 + "Q" + W / 2 + " " + (y0 + 44) + " " + W + " " + y0 + '"/>';
+      for (var i = 0; i < n; i++) {
+        var idx = r * per + i, t = (i + 0.5) / n, y = y0 + 88 * t * (1 - t);
+        var cls = (idx < lit ? "lit" : idx === now ? "now" : "") + (idx === fresh ? " fresh" : "");
+        out += '<g transform="translate(' + (W * t).toFixed(1) + " " + y.toFixed(1) + ')"><g class="' + cls + '">' + ornSvg(ev().token, idx + 1) + "</g></g>";
+      }
+    }
+    var box = h("div", { role: "img", "aria-label": lit + " of " + total + " found" });
+    box.innerHTML = '<svg class="garland" viewBox="0 0 ' + W + " " + (rows * 80 + 8) + '" aria-hidden="true">' + out + "</svg>";
+    return box;
+  }
+
+  /* ---------- play screens ---------- */
+
+  function go(changes) { Object.assign(prog(), changes); save(); hush(); render(); }
+  function hush() { if (window.speechSynthesis) speechSynthesis.cancel(); }
+  function speak(text) {
+    hush();
+    var u = new SpeechSynthesisUtterance(text);
+    u.lang = "en-US"; u.rate = 0.9;
+    speechSynthesis.speak(u);
+  }
+
+  function play() {
+    var hu = hunt(), p = prog(), total = hu.stops.length;
+    p.at = Math.min(p.at, total - 1);
+    var foundCount = p.phase === "done" ? total : p.phase === "found" ? p.at + 1 : p.at;
+    var top = garland(total, foundCount, p.phase === "clue" ? p.at : -1, p.phase === "found" ? p.at : -1);
+    return [top, ({ cover: cover, clue: clue, found: found, done: done })[p.phase](hu, p, total),
+      h("div", { class: "foot" }, btn("link", "Grown-ups", function () { view = "gate"; render(); }))];
+  }
+
+  function cover(hu) {
+    // The stock welcomes can name a number of presents, so only use them at the stock length.
+    var e = ev(), stock = hu.stops.length === e.stops.length;
+    return h("main", { class: "stage cover" },
+      hu.kids.trim() && h("p", { class: "names" }, "For " + hu.kids.trim()),
+      h("h1", { tabindex: "-1" }, hu.title.trim() || e.title),
+      h("p", {}, stock ? e.welcome : hu.stops.length + " riddles. " + hu.stops.length + " hidden presents. Solve a riddle to find each one."),
+      btn("primary", "Start the hunt", function () { go({ at: 0, phase: "clue", hints: 0 }); }));
+  }
+
+  function clue(hu, p) {
+    var e = ev(), s = stopInfo(hu, p.at), hints = h("div", { class: "hints", "aria-live": "polite" });
+    var helpBtn = btn("quiet", "", function () { p.hints++; save(); showHints(); });
+    // Skip straight to the answer when a custom stop has no hint.
+    function showHints() {
+      hints.replaceChildren();
+      if (p.hints >= 1 && s.hint) hints.append(h("p", { class: "hint" }, s.hint));
+      if (p.hints >= 2 || (p.hints >= 1 && !s.hint)) { hints.append(h("p", { class: "hint" }, "Look here: " + s.place + ".")); helpBtn.hidden = true; }
+      helpBtn.textContent = p.hints === 0 && s.hint ? "Give us a hint" : "Tell us the answer";
+    }
+    showHints();
+    var next = function () { go({ phase: "found" }); }, check;
+    if (hu.codes) {
+      var input = h("input", { id: "code", autocomplete: "off", autocapitalize: "characters", spellcheck: "false" });
+      var msg = h("p", { class: "msg", role: "alert" });
+      check = h("form", { class: "codeform", onsubmit: function (x) {
+        x.preventDefault();
+        var norm = function (v) { return v.toUpperCase().replace(/[^A-Z0-9]/g, ""); };
+        if (norm(input.value) === norm(s.code)) next();
+        else { msg.textContent = "Not that word. Check the tag on the present."; input.select(); }
+      } }, h("label", { for: "code" }, "Secret word from the tag"), input, msg, h("button", { class: "primary", type: "submit" }, "We found it!"));
+    } else check = btn("primary", "We found it!", next);
+    return h("main", { class: "stage" },
+      h("div", { class: "tag" },
+        h("p", { class: "verse" }, s.verse || e.stopWord + " " + (p.at + 1), s.twist && h("strong", {}, s.twist)),
+        h("h1", { class: "riddle", tabindex: "-1" }, s.riddle), hints),
+      h("div", { class: "row" }, helpBtn,
+        window.speechSynthesis && btn("quiet", "Read it aloud", function () { speak([s.verse, s.twist, s.riddle].join(" ")); })),
+      check);
+  }
+
+  function bigOrnament(n) {
+    var box = h("div", { "aria-hidden": "true" });
+    box.innerHTML = '<svg class="bigorn" viewBox="-24 -6 48 60">' + ornSvg(ev().token, n) + "</svg>";
+    return box;
+  }
+
+  function found(hu, p, total) {
+    var last = p.at === total - 1, left = total - p.at - 1;
+    return h("main", { class: "stage found" }, bigOrnament(p.at + 1),
+      h("h1", { tabindex: "-1" }, "You found it!"),
+      h("p", {}, last ? "That was the very last one." : left === 1 ? "Just one more to find." : left + " more to find."),
+      btn("primary", last ? "See your finished hunt" : "Next riddle", function () { go(last ? { phase: "done" } : { at: p.at + 1, phase: "clue", hints: 0 }); }));
+  }
+
+  function done(hu, p, total) {
+    var e = ev();
+    return h("main", { class: "stage found" }, bigOrnament(total),
+      h("h1", { tabindex: "-1" }, hu.kids.trim() ? "Hooray, " + hu.kids.trim() + "!" : "Hooray!"),
+      h("p", {}, total === e.stops.length ? e.finale : "You found all " + total + " presents!"));
+  }
+
+  /* ---------- grown-ups ---------- */
+
+  function gate() {
+    var a = 6 + Math.floor(Math.random() * 4), b = 6 + Math.floor(Math.random() * 4);
+    var input = h("input", { id: "gate", inputmode: "numeric", autocomplete: "off" }), msg = h("p", { class: "msg", role: "alert" });
+    return h("form", { class: "gate", onsubmit: function (x) {
+      x.preventDefault();
+      if (Number(input.value) === a * b) { view = "setup"; render(); }
+      else { msg.textContent = "That's not it. Try again."; input.select(); }
+    } }, h("h1", { tabindex: "-1" }, "Grown-ups only"), h("p", {}, "The answers are in here."),
+      h("label", { for: "gate" }, "What is " + a + " × " + b + "?"), input, msg,
+      h("button", { class: "primary", type: "submit" }, "Open setup"),
+      btn("link", "Back to the hunt", function () { view = "play"; render(); }));
+  }
+
+  function field(label, control) { return h("label", {}, label, control); }
+  function select(id, options, value, onchange) {
+    return h("select", { id: id, onchange: function (x) { onchange(x.target.value); } }, options.map(function (o) {
+      var el = h("option", { value: o[0] }, o[1]); el.selected = String(o[0]) === String(value); return el;
+    }));
+  }
+
+  function setup() {
+    var hu = hunt(), p = prog(), e = ev(), warnBox = h("div", { "aria-live": "polite" });
+    function touch() { save(); warn(); buildTags(); }
+    function warn() {
+      var list = problems(hu);
+      warnBox.replaceChildren();
+      if (list.length) warnBox.append(h("p", { class: "warn" }, list.join(" ")));
+    }
+    function redraw() { save(); render(); }
+    function text(tag, obj, key, props) {
+      return h(tag, Object.assign({ value: obj[key], oninput: function (x) { obj[key] = x.target.value; touch(); } }, props));
+    }
+
+    var stops = hu.stops.map(function (s, i) {
+      var info = stopInfo(hu, i), custom = s.spot === "custom", sum = h("span", {}, info.place || "choose a place");
+      var opts = Object.keys(SPOTS).map(function (k) { return [k, SPOTS[k].name]; }).concat([["custom", "Somewhere else…"]]);
+      return h("details", { class: "stop", open: !!openStops[i], ontoggle: function (x) { openStops[i] = x.target.open; } },
+        h("summary", {}, e.stopWord + " " + (i + 1) + ": ", sum),
+        h("div", {},
+          field("Hiding place", select("spot" + i, opts, s.spot, function (v) { s.spot = v; s.riddle = ""; s.hint = ""; s.place = ""; redraw(); })),
+          custom && field("Name the place", h("input", { id: "place" + i, maxlength: 80, value: s.place, placeholder: "the piano", oninput: function (x) { s.place = x.target.value; sum.textContent = s.place || "choose a place"; touch(); } })),
+          info.tip && h("p", { class: "note" }, info.tip),
+          field(custom ? "Riddle" : "Riddle (edit to use your own)", h("textarea", { id: "riddle" + i, maxlength: 600, value: info.riddle, oninput: function (x) {
+            s.riddle = !custom && x.target.value === SPOTS[s.spot][hu.level] ? "" : x.target.value; touch(); } })),
+          field("Hint", h("input", { id: "hint" + i, maxlength: 300, value: info.hint, oninput: function (x) {
+            s.hint = !custom && x.target.value === SPOTS[s.spot].hint ? "" : x.target.value; touch(); } }))));
+    });
+
+    var linkMsg = h("p", { class: "note", role: "status" });
+    function copyLink() {
+      var url = location.href.split("#")[0] + "#hunt=" + encode(hu);
+      var fallback = function () { linkMsg.replaceChildren("Copy this link: ", h("input", { readonly: true, value: url, "aria-label": "Hunt link", onfocus: function (x) { x.target.select(); } })); };
+      if (!navigator.clipboard) return fallback();
+      navigator.clipboard.writeText(url).then(function () { linkMsg.textContent = "Link copied. Open it on the device the kids will use."; }, fallback);
+    }
+
+    var counts = []; for (var n = MIN; n <= MAX; n++) counts.push([n, n + " presents"]);
+    var started = p.phase !== "cover";
+    var jump = hu.stops.map(function (_, i) { return [i, e.stopWord + " " + (i + 1)]; });
+    warn(); buildTags();
+
+    return [
+      h("header", {}, h("h1", { tabindex: "-1" }, "Set up the hunt"), btn("quiet", "Done", function () { view = "play"; render(); })),
+      h("section", {},
+        h("div", { class: "two" },
+          field("Occasion", select("event", Object.keys(EVENTS).map(function (k) { return [k, EVENTS[k].name]; }), state.active, function (v) { state.active = v; openStops = {}; redraw(); })),
+          field("Riddles", select("level", [["easy", "Easy"], ["medium", "Medium"], ["hard", "Hard"]], hu.level, function (v) { hu.level = v; redraw(); })),
+          field("How many", select("count", counts, hu.stops.length, function (v) {
+            v = Number(v);
+            while (hu.stops.length < v) hu.stops.push(defaultStop(state.active, hu.stops.length));
+            hu.stops.length = v;
+            state.progress[state.active] = freshProgress();
+            redraw();
+          })),
+          field("To move on, kids", select("codes", [["tap", "Tap “We found it!”"], ["code", "Type the word on the tag"]], hu.codes ? "code" : "tap", function (v) { hu.codes = v === "code"; redraw(); }))),
+        h("div", { class: "two" },
+          field("Kids' names", text("input", hu, "kids", { id: "kids", maxlength: 80, placeholder: "Optional" })),
+          field("Hunt title", text("input", hu, "title", { id: "title", maxlength: 80, placeholder: e.title })))),
+      h("section", {}, h("h2", {}, "Where the presents go"),
+        h("p", { class: "note" }, "Swap out any place you don't have. The riddle changes with it."), warnBox, stops),
+      h("section", {}, h("h2", {}, "Get ready"),
+        h("div", { class: "row" }, btn("quiet", "Print present tags", function () { buildTags(); window.print(); }), btn("quiet", "Copy link for another device", copyLink)),
+        linkMsg, h("p", { class: "note" }, "The link contains the answers, so send it only to grown-ups. Progress stays on each device.")),
+      started && h("section", {}, h("h2", {}, "Hunt in progress"),
+        field("Jump to", select("jump", jump, p.at, function (v) { state.progress[state.active] = { at: Number(v), phase: "clue", hints: 0 }; redraw(); })),
+        h("div", { class: "row" }, btn("quiet", "Start over from the beginning", function () { state.progress[state.active] = freshProgress(); save(); view = "play"; render(); })))
+    ];
+  }
+
+  function buildTags() {
+    var hu = hunt(), e = ev();
+    document.getElementById("tags").replaceChildren.apply(document.getElementById("tags"), hu.stops.map(function (_, i) {
+      var s = stopInfo(hu, i);
+      return h("div", { class: "ptag" }, h("b", {}, e.stopWord + " " + (i + 1)), s.verse && h("i", {}, s.verse), hu.codes && h("span", {}, s.code));
+    }));
+  }
+
+  function importView() {
+    var back = btn(incoming ? "link" : "primary", incoming ? "No, keep what's here" : "Go to the hunt", function () { incoming = null; view = "play"; render(); });
+    if (!incoming) return h("main", { class: "stage cover" }, h("h1", { tabindex: "-1" }, "That link didn't work"), h("p", {}, "It may have been cut short. Copy it again from the setup page."), back);
+    return h("main", { class: "stage cover" }, h("h1", { tabindex: "-1" }, "Load this hunt?"),
+      h("p", {}, (incoming.title.trim() || EVENTS[incoming.event].title) + ", with " + incoming.stops.length + " presents. It replaces the " + EVENTS[incoming.event].name + " hunt on this device."),
+      btn("primary", "Load the hunt", function () {
+        state.active = incoming.event; state.hunts[incoming.event] = incoming; state.progress[incoming.event] = freshProgress();
+        incoming = null; view = "play"; save(); render();
+      }), back);
+  }
+
+  /* ---------- render ---------- */
+
+  var lastScreen = "";
+  function render() {
+    var c = ev().colors, root = document.documentElement, focusId = document.activeElement && document.activeElement.id;
+    Object.keys(c).forEach(function (k) { root.style.setProperty("--" + k, c[k]); });
+    root.classList.toggle("setup-page", view === "setup");
+    document.body.classList.toggle("light", state.active === "easter");
+    app.classList.toggle("setup", view === "setup");
+    document.title = hunt().title.trim() || ev().title;
+    var content = view === "setup" ? setup() : view === "gate" ? gate() : view === "import" ? importView() : play();
+    app.replaceChildren.apply(app, [].concat(content).filter(Boolean));
+    var screen = view === "play" ? "play" + prog().phase + prog().at : view, same = screen === lastScreen;
+    lastScreen = screen;
+    if (same && focusId && document.getElementById(focusId)) return document.getElementById(focusId).focus({ preventScroll: true });
+    if (!same) { window.scrollTo(0, 0); var head = app.querySelector("h1"); if (head) head.focus({ preventScroll: true }); }
+  }
+
+  window.addEventListener("hashchange", function () { readHash(); render(); });
+  readHash();
+  render();
+})();
