@@ -106,16 +106,27 @@ button:disabled { opacity: .4; cursor: default; }
 .setup .quiet { color: #1c5c47; }
 .gate { max-width: 22rem; margin: auto; display: grid; gap: 1rem; }
 
+/* Printed tags, also shown as a sample in setup. Sizes are a share of the tag's width. */
+.ptag { position: relative; container-type: inline-size; aspect-ratio: 4 / 3; width: 100%; text-align: center; break-inside: avoid; }
+.ptag .art, .ptag .art svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ptag .words { position: absolute; left: 10%; right: 10%; top: 18%; bottom: 31%; display: flex; flex-direction: column; justify-content: center; gap: 2cqw; overflow: hidden; }
+.ptag b { font: 700 10cqw/1.05 var(--story); }
+.ptag i { font: italic 4.6cqw/1.3 var(--story); text-wrap: balance; }
+.ptag i span { font: inherit; white-space: nowrap; } /* keep "a-laying" on one line */
+.ptag .long i { font-size: 3.4cqw; }
+.ptag .secret { position: absolute; left: 27%; right: 27%; bottom: 11%; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.ptag .secret span { font: 3cqw/1.2 var(--plain); }
+.ptag .secret strong { font: 700 6cqw/1.15 var(--plain); letter-spacing: .06em; }
+.ptag.font-round b, .ptag.font-round i { font-family: var(--plain); font-style: normal; }
+.ptag.font-hand b, .ptag.font-hand i { font-family: "Chalkboard SE", "Comic Sans MS", "Segoe Print", cursive; font-style: normal; }
+.sample { max-width: 22rem; }
+
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 
 @media print {
   html, body, .setup-page, .setup-page body { background: #fff; color: #000; }
   #app { display: none; }
   #tags { display: grid; grid-template-columns: 1fr 1fr; gap: .25in; }
-  .ptag { border: 1.5pt dashed #555; padding: .3in .25in; text-align: center; break-inside: avoid; min-height: 2in; display: flex; flex-direction: column; justify-content: center; gap: .08in; }
-  .ptag b { font: 700 26pt var(--story); } .ptag i { font: italic 12pt var(--story); } .ptag span { font: 12pt var(--plain); }
-  .ptag i { text-wrap: balance; } .ptag i span { font: inherit; white-space: nowrap; } /* keep "a-laying" on one line */
-  .ptag strong { font-size: 17pt; letter-spacing: .06em; }
   .answers { grid-column: 1 / -1; }
   .sheet { grid-column: 1 / -1; margin: 0; font-size: 18pt; overflow-wrap: anywhere; }
   .answers p { margin: .05in 0 .2in; font: 12pt var(--plain); }

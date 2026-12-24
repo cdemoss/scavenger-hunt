@@ -26,7 +26,7 @@
   function clues(n) { return n + (n === 1 ? " clue" : " clues"); }
 
   function defaultHunt(eventId) {
-    return { event: eventId, title: "", kids: "", level: "easy", codes: false,
+    return { event: eventId, title: "", kids: "", level: "easy", codes: false, tag: window.TagArt.clean(),
       stops: EVENTS[eventId].stops.map(function (_, i) { return defaultStop(eventId, i); }) };
   }
 
@@ -40,7 +40,7 @@
     });
     while (stops.length < MIN) stops.push(defaultStop(raw.event, stops.length, stops));
     return { event: raw.event, title: str(raw.title, 80), kids: str(raw.kids, 80),
-      level: ["easy", "medium", "hard"].indexOf(raw.level) >= 0 ? raw.level : "easy", codes: raw.codes === true, stops: stops };
+      level: ["easy", "medium", "hard"].indexOf(raw.level) >= 0 ? raw.level : "easy", codes: raw.codes === true, tag: window.TagArt.clean(raw.tag), stops: stops };
   }
 
   function freshProgress() { return { at: 0, phase: "cover", hints: 0 }; }
@@ -332,7 +332,12 @@
 
   function setup() {
     var hu = hunt(), p = prog(), e = ev(), warnBox = h("div", { "aria-live": "polite" });
-    function touch() { save(); warn(); buildTags(); }
+    function touch() { save(); warn(); buildTags(); showSample(); }
+    var sample = h("div", { class: "sample" });
+    function showSample() { sample.replaceChildren(tagFor(hu, 0)); }
+    function style(key, label, choices) {
+      return field(label, select("tag-" + key, Object.keys(choices).map(function (k) { return [k, choices[k]]; }), hu.tag[key], function (v) { hu.tag[key] = v; redraw(); }));
+    }
     function warn() {
       var list = problems(hu);
       warnBox.replaceChildren();
@@ -522,7 +527,10 @@
 
     var started = p.phase !== "cover";
     var jump = hu.stops.map(function (_, i) { return [i, stopLabel(i)]; });
-    warn(); buildTags();
+    warn(); buildTags(); showSample();
+    var looks = { auto: "Match the occasion" };
+    Object.keys(window.TagArt.themes).forEach(function (k) { looks[k] = EVENTS[k].name; });
+    looks.ink = "Black and white (saves ink)";
 
     return [
       h("p", { class: "brand" }, h("strong", {}, APP), " Build Your Scavenger Hunt"),
@@ -543,6 +551,10 @@
         h("div", { class: "row" }, btn("quiet", "Import clues or write them with AI", function () { bring = { text: "", result: null, error: "" }; view = "bring"; render(); })),
         warnBox, h("p", { id: "moved", class: "sr", role: "status" }), h("div", { class: "stops" }, stops),
         hu.stops.length < MAX ? h("div", { class: "row" }, btn("quiet", "Write a clue", addBlank), btn("quiet", "Add a ready-made clue", function () { openStops[hu.stops.length] = true; setCount(hu.stops.length + 1); }, { id: "add" })) : h("p", { class: "note" }, "That's the most a hunt can have: " + MAX + " clues.")),
+      h("section", {}, h("h2", {}, "Tag style"),
+        h("p", { class: "note" }, "Each occasion has its own look. Change any part of it."),
+        h("div", { class: "two" }, style("colors", "Colors", looks), style("border", "Border", window.TagArt.borders), style("picture", "Pictures", window.TagArt.pictures), style("font", "Lettering", window.TagArt.fonts)),
+        sample),
       h("section", {}, h("h2", {}, "Get ready"),
         h("div", { class: "row" }, btn("quiet", "Print clue sheet", function () { printSheet(buildTags); }), btn("quiet", "Print answer sheet", function () { printSheet(buildAnswers); }), btn("quiet", "Copy link for another device", copyLink)),
         h("p", { class: "note" }, "The clue sheet has a tag to cut out for each clue, with its number" + (hu.codes ? " and secret word" : "") + ". The answer sheet is for you: it shows where each tag goes" + (hu.codes ? " and its secret word." : ".")),
@@ -652,10 +664,19 @@
   function buildTags() {
     sheet = buildTags;
     var hu = hunt(), head = h("h1", { class: "sheet" }, nameSheet("Clue Sheet"));
-    document.getElementById("tags").replaceChildren.apply(document.getElementById("tags"), [head].concat(hu.stops.map(function (_, i) {
-      var s = stopInfo(hu, i);
-      return h("div", { class: "ptag" }, h("b", {}, stopLabel(i)), s.verse && h("i", {}, s.verse.split(/(\S+-\S+)/).map(function (t, k) { return k % 2 ? h("span", {}, t) : t; })), hu.codes && h("span", {}, "Secret word: ", h("strong", {}, s.code)));
-    })));
+    document.getElementById("tags").replaceChildren.apply(document.getElementById("tags"), [head].concat(hu.stops.map(function (_, i) { return tagFor(hu, i); })));
+  }
+
+  // One printed tag: the drawing from tags.js with this clue's words on top.
+  function tagFor(hu, i) {
+    var s = stopInfo(hu, i), art = h("div", { class: "art" });
+    art.innerHTML = window.TagArt.draw(hu.tag, hu.event, i);
+    var tag = h("div", { class: "ptag font-" + hu.tag.font }, art,
+      h("div", { class: "words" + (s.verse.length > 90 ? " long" : "") }, h("b", {}, stopLabel(i)),
+        s.verse && h("i", {}, s.verse.split(/(\S+-\S+)/).map(function (t, k) { return k % 2 ? h("span", {}, t) : t; }))),
+      hu.codes && h("div", { class: "secret" }, h("span", {}, "Secret word"), h("strong", {}, s.code)));
+    tag.style.color = window.TagArt.ink(hu.tag, hu.event);
+    return tag;
   }
 
   function buildAnswers() {
