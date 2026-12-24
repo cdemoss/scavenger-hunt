@@ -11,7 +11,7 @@ A riddle hunt with anywhere from 1 to 30 clues. It comes with a Twelve Days of C
 
 To stop kids skipping ahead, set **To move on, kids** to the secret word option. Each tag then carries a word they must type in, and you can change the words under **Your clues**.
 
-Kids get a hint, then the answer, if they're stuck. "Read it aloud" is there for pre-readers.
+Kids get a hint, then the answer, if they're stuck. "Read it aloud" is there for pre-readers. They can tap any solved clue at the top of the screen to look back at it without losing their place.
 
 ## Import clues
 

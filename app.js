@@ -167,26 +167,38 @@
   function ornSvg(token, n) {
     return '<path class="stem" d="M0 -4V8"/><path class="orn" d="' + SHAPES[token] + '"/><text class="num" y="' + NUM_Y[token] + '">' + n + "</text>";
   }
-  function garland(total, lit, now, fresh) {
-    var rows = total <= 6 ? 1 : total <= 14 ? 2 : 3, per = Math.ceil(total / rows), W = 380, out = "";
+  // open: called with a clue's index when it's tapped. Solved clues can be opened, and so can the current one while looking back.
+  function garland(total, lit, now, fresh, shown, open) {
+    var rows = total <= 6 ? 1 : total <= 14 ? 2 : 3, per = Math.ceil(total / rows), W = 380, out = "", H, spots = [];
     var scale = Math.min(1, W / per / 46), gap = 24 + 56 * scale;
+    H = Math.round(rows * gap + 8);
     for (var r = 0; r < rows; r++) {
       var y0 = 8 + r * gap, n = Math.min(per, total - r * per);
       out += '<path class="string" d="M0 ' + y0 + "Q" + W / 2 + " " + (y0 + 44) + " " + W + " " + y0 + '"/>';
       for (var i = 0; i < n; i++) {
         var idx = r * per + i, t = (i + 0.5) / n, y = y0 + 88 * t * (1 - t);
-        var cls = (idx < lit ? "lit" : idx === now ? "now" : "") + (idx === fresh ? " fresh" : "");
+        var cls = (idx < lit ? "lit" : idx === now ? "now" : "") + (idx === fresh ? " fresh" : "") + (idx === shown ? " shown" : "");
+        if (idx < lit || (shown >= 0 && idx === now)) spots.push({ idx: idx, x: W * t, y: y - 4 * scale, w: Math.min(W / n, 64), h: 56 * scale });
         out += '<g transform="translate(' + (W * t).toFixed(1) + " " + y.toFixed(1) + ") scale(" + scale.toFixed(2) + ')"><g class="' + cls + '">' + ornSvg(ev().token, idx + 1) + "</g></g>";
       }
     }
-    var box = h("div", { role: "img", "aria-label": lit + " of " + clues(total) + " solved" });
-    box.innerHTML = '<svg class="garland" viewBox="0 0 ' + W + " " + (rows * gap + 8).toFixed(0) + '" aria-hidden="true">' + out + "</svg>";
+    var box = h("div", { class: "garlandbox" });
+    box.innerHTML = '<svg class="garland" role="img" aria-label="' + lit + " of " + clues(total) + ' solved" viewBox="0 0 ' + W + " " + H + '">' + out + "</svg>";
+    spots.forEach(function (s) {
+      var b = h("button", { type: "button", class: "peek", "aria-label": s.idx < lit ? "Look back at " + stopLabel(s.idx) : "Back to " + stopLabel(s.idx), "aria-current": s.idx === shown && "true", onclick: function () { open(s.idx); } });
+      b.style.left = (s.x - s.w / 2) / W * 100 + "%"; b.style.width = s.w / W * 100 + "%";
+      b.style.top = s.y / H * 100 + "%"; b.style.height = s.h / H * 100 + "%";
+      box.append(b);
+    });
     return box;
   }
 
   /* ---------- play screens ---------- */
 
-  function go(changes) { Object.assign(prog(), changes); save(); hush(); render(); }
+  var peek = -1; // the solved clue being looked back at. Never saved, so the kids' place is safe.
+  function look(i) { peek = i; hush(); render(); }
+
+  function go(changes) { peek = -1; Object.assign(prog(), changes); save(); hush(); render(); }
   function hush() { if (window.speechSynthesis) speechSynthesis.cancel(); }
   function speak(text) {
     hush();
@@ -199,9 +211,13 @@
     var hu = hunt(), p = prog(), total = hu.stops.length;
     p.at = Math.min(p.at, total - 1);
     var foundCount = p.phase === "done" ? total : p.phase === "found" ? p.at + 1 : p.at;
-    var top = garland(total, foundCount, p.phase === "clue" ? p.at : -1, p.phase === "found" ? p.at : -1);
-    return [top, ({ cover: cover, clue: clue, found: found, done: done })[p.phase](hu, p, total),
-      h("div", { class: "foot" }, btn("link", "Grown-ups", function () { view = "gate"; render(); }))];
+    if (peek >= foundCount) peek = -1;
+    var now = p.phase === "clue" ? p.at : -1;
+    var top = garland(total, foundCount, now, p.phase === "found" && peek < 0 ? p.at : -1, peek, function (i) { look(i === now ? -1 : i); });
+    return [top, peek >= 0 ? lookBack(hu, now) : ({ cover: cover, clue: clue, found: found, done: done })[p.phase](hu, p, total),
+      h("div", { class: "foot" },
+        foundCount > 0 && peek < 0 && h("p", {}, "Tap a glowing " + ev().token + " to look back at that clue."),
+        btn("link", "Grown-ups", function () { peek = -1; view = "gate"; hush(); render(); }))];
   }
 
   function cover(hu) {
@@ -245,6 +261,17 @@
       h("div", { class: "row" }, helpBtn,
         window.speechSynthesis && btn("quiet", "Read it aloud", function () { speak([s.verse, s.twist, s.riddle].join(" ")); })),
       check);
+  }
+
+  function lookBack(hu, now) {
+    var s = stopInfo(hu, peek);
+    return h("main", { class: "stage" },
+      h("div", { class: "tag" },
+        h("p", { class: "verse" }, s.verse || stopLabel(peek), s.twist && h("strong", {}, s.twist)),
+        h("h1", { class: "riddle", tabindex: "-1" }, s.riddle),
+        h("div", { class: "hints" }, h("p", { class: "hint" }, stopLabel(peek) + " is solved!" + (s.place.trim() ? " The answer was " + s.place.trim() + "." : "")))),
+      window.speechSynthesis && h("div", { class: "row" }, btn("quiet", "Read it aloud", function () { speak([s.verse, s.twist, s.riddle].join(" ")); })),
+      btn("primary", now >= 0 ? "Back to " + stopLabel(now).toLowerCase() : "Back to the hunt", function () { look(-1); }));
   }
 
   function bigOrnament(n) {
@@ -458,17 +485,19 @@
       navigator.clipboard.writeText(url).then(function () { linkMsg.textContent = "Link copied. Open it on the device the kids will use." + (local ? " It opens the online version at " + base + "." : ""); }, fallback);
     }
 
+    function leave() {
+      var gaps = unfinished(hu);
+      if (gaps.length && !window.confirm("This hunt isn't finished:\n\n" + gaps.join("\n") + "\n\nLeave setup anyway?")) return;
+      view = "play"; render();
+    }
+
     var started = p.phase !== "cover";
     var jump = hu.stops.map(function (_, i) { return [i, stopLabel(i)]; });
     warn(); buildTags();
 
     return [
       h("p", { class: "brand" }, h("strong", {}, APP), " Build Your Scavenger Hunt"),
-      h("header", {}, h("h1", { tabindex: "-1" }, "Set up the hunt"), btn("quiet", "Done", function () {
-        var gaps = unfinished(hu);
-        if (gaps.length && !window.confirm("This hunt isn't finished:\n\n" + gaps.join("\n") + "\n\nLeave setup anyway?")) return;
-        view = "play"; render();
-      })),
+      h("header", {}, h("h1", { tabindex: "-1" }, "Set up the hunt"), btn("quiet", "Done", leave)),
       h("section", {},
         h("div", { class: "two" },
           field("Occasion", select("event", Object.keys(EVENTS).map(function (k) { return [k, EVENTS[k].name]; }), state.active, function (v) { state.active = v; openStops = {}; redraw(); })),
@@ -489,9 +518,9 @@
         h("div", { class: "row" }, btn("quiet", "Print clue sheet", function () { printSheet(buildTags); }), btn("quiet", "Print answer sheet", function () { printSheet(buildAnswers); }), btn("quiet", "Copy link for another device", copyLink)),
         h("p", { class: "note" }, "The clue sheet has a tag to cut out for each clue, with its number" + (hu.codes ? " and secret word" : "") + ". The answer sheet is for you: it shows where each tag goes" + (hu.codes ? " and its secret word." : ".")),
         linkMsg, h("p", { class: "note" }, "The link contains the answers, so send it only to grown-ups. Progress stays on each device.")),
-      started && h("section", {}, h("h2", {}, "Hunt in progress"),
-        field("Jump to", select("jump", jump, p.at, function (v) { state.progress[state.active] = { at: Number(v), phase: "clue", hints: 0 }; redraw(); })),
-        h("div", { class: "row" }, btn("quiet", "Start over from the beginning", function () { state.progress[state.active] = freshProgress(); save(); view = "play"; render(); })))
+      h("section", {}, started && h("h2", {}, "Hunt in progress"),
+        started && field("Jump to", select("jump", jump, p.at, function (v) { state.progress[state.active] = { at: Number(v), phase: "clue", hints: 0 }; redraw(); })),
+        h("div", { class: "row" }, btn("quiet", "Return to hunt", leave), started && btn("quiet", "Start over from the beginning", function () { state.progress[state.active] = freshProgress(); save(); view = "play"; render(); })))
     ];
   }
 
@@ -641,7 +670,7 @@
     document.title = APP;
     var content = view === "setup" ? setup() : view === "bring" ? bringView() : view === "gate" ? gate() : view === "import" ? importView() : play();
     app.replaceChildren.apply(app, [].concat(content).filter(Boolean));
-    var screen = view === "play" ? "play" + prog().phase + prog().at : view, same = screen === lastScreen;
+    var screen = view === "play" ? "play" + prog().phase + prog().at + "/" + peek : view, same = screen === lastScreen;
     lastScreen = screen;
     if (same && focusId && document.getElementById(focusId)) return document.getElementById(focusId).focus({ preventScroll: true });
     if (!same) { window.scrollTo(0, 0); var head = app.querySelector("h1"); if (head) head.focus({ preventScroll: true }); }
