@@ -1,6 +1,6 @@
 // Turns text into clues. No dependencies, and nothing leaves the device.
 //   ClueImport.readFile(file) -> Promise<string>   .txt, .md or .docx to plain text
-//   ClueImport.parse(text)    -> { title, clues: [{ place, riddle, hint }] }
+//   ClueImport.parse(text)    -> { title, clues: [{ place, riddle, hint, code }] }
 window.ClueImport = (function () {
   "use strict";
 
@@ -12,6 +12,7 @@ window.ClueImport = (function () {
     ["place", new RegExp("^(?:hiding (?:place|spot)|secret (?:place|spot)|place|location|spot|where|answer|solution)" + SEP, "i")],
     ["hint", new RegExp("^(?:extra |second |backup )?hint(?: ?#?\\d)?" + SEP, "i")],
     ["riddle", new RegExp("^(?:the )?(?:riddle|clue text|clue|rhyme|text)" + SEP, "i")],
+    ["code", new RegExp("^(?:secret word|secret code|code word|codeword|password|code)" + SEP, "i")],
     ["title", new RegExp("^(?:hunt )?(?:title|name)" + SEP, "i")],
     ["skip", new RegExp("^(?:tip|note|notes|difficulty|theme|level|setup|grown-?up tip|parent tip)" + SEP, "i")]
   ];
@@ -30,7 +31,7 @@ window.ClueImport = (function () {
   }
   function tidy(s) { return s.trim().replace(/^["\u201c]([^"\u201c\u201d]*)["\u201d]$/, "$1").trim(); }
   function finish(c) {
-    return { place: tidy(c.place).replace(/\.$/, ""), riddle: tidy(c.riddle), hint: tidy(c.hint) };
+    return { place: tidy(c.place).replace(/\.$/, ""), riddle: tidy(c.riddle), hint: tidy(c.hint), code: tidy(c.code) };
   }
   function useful(c) { return c.place || c.riddle; }
 
@@ -49,7 +50,7 @@ window.ClueImport = (function () {
       }
       if (cells.every(function (c) { return /^:?-*:?$/.test(c); })) return;
       var get = function (f) { return f in cols ? cells[cols[f]] || "" : ""; };
-      out.push(finish({ place: get("place"), riddle: get("riddle"), hint: get("hint") }));
+      out.push(finish({ place: get("place"), riddle: get("riddle"), hint: get("hint"), code: get("code") }));
     });
     return out.filter(useful);
   }
@@ -59,7 +60,7 @@ window.ClueImport = (function () {
     var table = parseTable(raw);
     var out = [], cur = null, field = null, blank = false;
 
-    function start(n) { cur = { n: n, place: "", riddle: "", hint: "", lead: "", split: false }; out.push(cur); field = null; }
+    function start(n) { cur = { n: n, place: "", riddle: "", hint: "", code: "", lead: "", split: false }; out.push(cur); field = null; }
     function put(f, value) {
       if (f === "skip") { field = "skip"; return; }
       if (f === "title") { if (!cur) title = title || value; field = "skip"; return; }
@@ -91,7 +92,7 @@ window.ClueImport = (function () {
       if (!cur || field === "skip") { if (cur && afterBlank && !cur.riddle) put("riddle", line); return; }
       if (afterBlank && CHATTER.test(line)) { field = "skip"; return; }
       if (field === "hint") { if (afterBlank) field = "skip"; else cur.hint += " " + line; return; }
-      if (field === "place" || !field) { if (!cur.riddle) put("riddle", line); return; }
+      if (field === "place" || field === "code" || !field) { if (!cur.riddle) put("riddle", line); return; }
       if (field === "lead" && afterBlank && cur.lead.indexOf("\n") < 0) cur.split = true;
       cur[field] += (cur[field] ? "\n" : "") + line;
     });
@@ -113,7 +114,7 @@ window.ClueImport = (function () {
       if (groups.length === 1) groups = groups[0].split("\n");
       var counted = groups.every(function (g) { return /^\d{1,2}\s/.test(g); });
       if (counted) groups = groups.map(function (g) { return g.replace(/^\d{1,2}\s+/, ""); });
-      clues = groups.map(function (g) { return finish({ place: "", riddle: g, hint: "" }); })
+      clues = groups.map(function (g) { return finish({ place: "", riddle: g, hint: "", code: "" }); })
         .filter(function (c) { return c.riddle && !CHATTER.test(c.riddle); });
     }
     return { title: tidy(title), clues: clues };

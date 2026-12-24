@@ -98,5 +98,11 @@ textarea { min-height: 6rem; resize: vertical; }
   #app { display: none; }
   #tags { display: grid; grid-template-columns: 1fr 1fr; gap: .25in; }
   .ptag { border: 1.5pt dashed #555; padding: .3in .25in; text-align: center; break-inside: avoid; min-height: 2in; display: flex; flex-direction: column; justify-content: center; gap: .08in; }
-  .ptag b { font: 700 26pt var(--story); } .ptag i { font: italic 12pt var(--story); } .ptag span { font: 700 15pt var(--plain); letter-spacing: .1em; }
+  .ptag b { font: 700 26pt var(--story); } .ptag i { font: italic 12pt var(--story); } .ptag span { font: 12pt var(--plain); }
+  .ptag strong { font-size: 17pt; letter-spacing: .06em; }
+  .answers { grid-column: 1 / -1; }
+  .answers h1 { font-size: 18pt; margin-bottom: .2in; }
+  .answers table { width: 100%; border-collapse: collapse; font: 11pt/1.35 var(--plain); }
+  .answers th, .answers td { text-align: left; vertical-align: top; padding: .07in .1in; border-bottom: .75pt solid #888; white-space: pre-line; }
+  .answers tr { break-inside: avoid; }
 }

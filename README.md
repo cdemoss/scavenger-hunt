@@ -6,8 +6,10 @@ A riddle hunt with anywhere from 1 to 30 clues. It comes with a Twelve Days of C
 
 1. Open `index.html`, tap **Grown-ups**, and answer the multiplication question.
 2. Choose how many clues you want. Edit any place, riddle or hint, start from a ready-made idea, or import your own.
-3. Print the tags, and leave each one at its hiding place, on a present or on its own.
+3. Print the tags and leave each one at its hiding place, on a present or on its own. **Print my answer list** gives you a page showing where each one goes.
 4. Tap **Done** and hand the kids the device.
+
+To stop kids skipping ahead, set **To move on, kids** to the secret word option. Each tag then carries a word they must type in, and you can change the words under **Your clues**.
 
 Kids get a hint, then the answer, if they're stuck. "Read it aloud" is there for pre-readers.
 
@@ -24,7 +26,7 @@ Riddle: I'm full of stories. Pick one and read it at bedtime!
 Hint: Where do you go to find something to read?
 ```
 
-Numbered lists and tables with Place, Riddle and Hint columns work too. You see what was found before anything changes. Files are read on your device and never uploaded.
+An optional `Secret word:` line sets the word for the tag. Numbered lists and tables with Place, Riddle and Hint columns work too. You see what was found before anything changes. Files are read on your device and never uploaded.
 
 ## Put it on a phone or tablet
 
