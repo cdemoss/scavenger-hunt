@@ -44,9 +44,10 @@
 
   function freshProgress() { return { at: 0, phase: "cover", hints: 0 }; }
 
+  var stored = null; // what this tab last read from or wrote to storage
   function load() {
     var s = { active: "christmas", hunts: {}, progress: {} }, raw = null;
-    try { raw = JSON.parse(localStorage.getItem(KEY)); } catch (e) { /* storage off or damaged: use defaults */ }
+    try { stored = localStorage.getItem(KEY); raw = JSON.parse(stored); } catch (e) { /* storage off or damaged: use defaults */ }
     if (raw && typeof raw === "object") {
       if (own(EVENTS, raw.active)) s.active = raw.active;
       Object.keys(EVENTS).forEach(function (id) {
@@ -60,7 +61,7 @@
     }
     return s;
   }
-  function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* still playable without saving */ } }
+  function save() { try { var text = JSON.stringify(state); localStorage.setItem(KEY, text); stored = text; } catch (e) { /* still playable without saving */ } }
 
   var state = load();
   function hunt() { return state.hunts[state.active] || (state.hunts[state.active] = defaultHunt(state.active)); }
@@ -82,6 +83,13 @@
       twist: s.spot === base.spot && !s.riddle.trim() ? base.twist || "" : "",
       code: letters(s.code) ? s.code.trim() : base.code || "STAR" + (i + 1)
     };
+  }
+
+  function unfinished(h) {
+    return h.stops.map(function (_, i) {
+      var s = stopInfo(h, i), gaps = [!s.place.trim() && "a hiding place", !s.riddle && "a riddle"].filter(Boolean);
+      return gaps.length ? stopLabel(i) + " needs " + gaps.join(" and ") + "." : "";
+    }).filter(Boolean);
   }
 
   function problems(h) {
@@ -188,12 +196,15 @@
 
   function cover(hu) {
     // The stock welcomes can name a number of clues, so only use them at the stock length.
-    var e = ev(), stock = hu.stops.length === e.stops.length;
+    var e = ev(), stock = hu.stops.length === e.stops.length, msg = h("p", { role: "alert", class: "msg" });
     return h("main", { class: "stage cover" },
       hu.kids.trim() && h("p", { class: "names" }, "For " + hu.kids.trim()),
       h("h1", { tabindex: "-1" }, hu.title.trim() || e.title),
       h("p", {}, stock ? e.welcome : hu.stops.length === 1 ? "One clue to solve. Can you find the secret spot?" : clues(hu.stops.length) + " to solve. Each one leads to a secret spot."),
-      btn("primary", "Start the hunt", function () { go({ at: 0, phase: "clue", hints: 0 }); }));
+      btn("primary", "Start the hunt", function () {
+        if (unfinished(hu).length) msg.textContent = "This hunt isn't ready yet. Ask a grown-up to finish setting it up.";
+        else go({ at: 0, phase: "clue", hints: 0 });
+      }), msg);
   }
 
   function clue(hu, p) {
@@ -203,7 +214,7 @@
     function showHints() {
       hints.replaceChildren();
       if (p.hints >= 1 && s.hint) hints.append(h("p", { class: "hint" }, s.hint));
-      if (p.hints >= 2 || (p.hints >= 1 && !s.hint)) { hints.append(h("p", { class: "hint" }, "Look here: " + s.place + ".")); helpBtn.hidden = true; }
+      if (p.hints >= 2 || (p.hints >= 1 && !s.hint)) { hints.append(h("p", { class: "hint" }, s.place.trim() ? "Look here: " + s.place + "." : "Ask a grown-up where to look.")); helpBtn.hidden = true; }
       helpBtn.textContent = p.hints === 0 && s.hint ? "Give us a hint" : "Tell us the answer";
     }
     showHints();
@@ -220,7 +231,7 @@
     return h("main", { class: "stage" },
       h("div", { class: "tag" },
         h("p", { class: "verse" }, s.verse || stopLabel(p.at), s.twist && h("strong", {}, s.twist)),
-        h("h1", { class: "riddle", tabindex: "-1" }, s.riddle), hints),
+        h("h1", { class: "riddle", tabindex: "-1" }, s.riddle || "This clue isn't ready yet. Ask a grown-up!"), hints),
       h("div", { class: "row" }, helpBtn,
         window.speechSynthesis && btn("quiet", "Read it aloud", function () { speak([s.verse, s.twist, s.riddle].join(" ")); })),
       check);
@@ -288,11 +299,11 @@
       var had = hu.stops.length;
       v = Math.max(MIN, Math.min(MAX, Math.round(Number(v)) || had));
       if (v < had && written(hu.stops.slice(v)) && !window.confirm("This removes clues you wrote yourself. Remove them?")) v = had;
-      while (hu.stops.length < v) hu.stops.push(defaultStop(state.active, hu.stops.length, hu.stops));
+      while (hu.stops.length < v) hu.stops.push(defaultStop(hu.event, hu.stops.length, hu.stops));
       hu.stops.length = v;
       if (v > had) grew(had);
-      if (p.at >= v) Object.assign(p, { at: v - 1, hints: 0 });
-      redraw();
+      if (p.at >= v) Object.assign(p, { at: v - 1, phase: "done", hints: 0 }); // everything left is already solved
+      save(); renderSoon();
     }
     function grew(had) { if (p.phase === "done") Object.assign(p, { at: had, phase: "clue", hints: 0 }); }
     function addBlank() {
@@ -305,7 +316,10 @@
     function removeStop(i) {
       if (written([hu.stops[i]]) && !window.confirm("Remove this clue? What you wrote for it will be lost.")) return;
       hu.stops.splice(i, 1);
-      if (i < p.at || p.at >= hu.stops.length) p.at--;
+      var end = hu.stops.length - 1;
+      if (i < p.at) p.at--;
+      else if (i === p.at && (p.phase === "clue" || p.phase === "found")) Object.assign(p, p.at > end ? { at: end, phase: "done", hints: 0 } : { phase: "clue", hints: 0 });
+      p.at = Math.min(p.at, end);
       openStops = {};
       redraw();
       var next = document.querySelectorAll(".stop summary")[Math.min(i, hu.stops.length - 1)];
@@ -319,13 +333,14 @@
       var tip = info.tip && h("p", { class: "note" }, info.tip);
       var opts = [["custom", "My own clue"]].concat(Object.keys(SPOTS).map(function (k) { return [k, "Idea: " + SPOTS[k].name]; }));
       var idea = select("spot" + i, opts, s.spot, function (v) {
-        if (v !== "custom" && written([s]) && !window.confirm("Swap in the ready-made clue? What you wrote for this one will be lost.")) return redraw();
+        if (v === "custom") { var name = document.getElementById("place" + i).value; own(); s.place = name; return redraw(); }
+        if (written([s]) && !window.confirm("Swap in the ready-made clue? What you wrote for this one will be lost.")) return redraw();
         s.spot = v; s.riddle = ""; s.hint = ""; s.place = ""; redraw();
       });
       // Renaming a ready-made place turns it into the user's own clue, keeping the words on screen.
       function own() {
         if (s.spot === "custom") return;
-        s.riddle = info.riddle && document.getElementById("riddle" + i).value; s.hint = document.getElementById("hint" + i).value;
+        s.riddle = document.getElementById("riddle" + i).value; s.hint = document.getElementById("hint" + i).value;
         s.spot = "custom"; idea.value = "custom"; if (tip) tip.remove();
       }
       return h("details", { class: "stop", open: !!openStops[i], ontoggle: function (x) { openStops[i] = x.target.open; } },
@@ -344,10 +359,13 @@
 
     var linkMsg = h("p", { class: "note", role: "status" });
     function copyLink() {
-      var url = location.href.split("#")[0] + "#hunt=" + encode(hu);
+      // A file:// or localhost address means nothing to another device, so link to the online copy.
+      var local = location.protocol === "file:" || /^(localhost|127\.|\[::1\])/.test(location.hostname), home = document.querySelector('link[rel="canonical"]');
+      if (local && !home) { linkMsg.textContent = "This copy only works on this device. Open the online version to share a hunt."; return; }
+      var base = local ? home.href : location.href.split("#")[0], url = base + "#hunt=" + encode(hu);
       var fallback = function () { linkMsg.replaceChildren("Copy this link: ", h("input", { readonly: true, value: url, "aria-label": "Hunt link", onfocus: function (x) { x.target.select(); } })); };
       if (!navigator.clipboard) return fallback();
-      navigator.clipboard.writeText(url).then(function () { linkMsg.textContent = "Link copied. Open it on the device the kids will use."; }, fallback);
+      navigator.clipboard.writeText(url).then(function () { linkMsg.textContent = "Link copied. Open it on the device the kids will use." + (local ? " It opens the online version at " + base + "." : ""); }, fallback);
     }
 
     var started = p.phase !== "cover";
@@ -355,7 +373,11 @@
     warn(); buildTags();
 
     return [
-      h("header", {}, h("h1", { tabindex: "-1" }, "Set up the hunt"), btn("quiet", "Done", function () { view = "play"; render(); })),
+      h("header", {}, h("h1", { tabindex: "-1" }, "Set up the hunt"), btn("quiet", "Done", function () {
+        var gaps = unfinished(hu);
+        if (gaps.length && !window.confirm("This hunt isn't finished:\n\n" + gaps.join("\n") + "\n\nLeave setup anyway?")) return;
+        view = "play"; render();
+      })),
       h("section", {},
         h("div", { class: "two" },
           field("Occasion", select("event", Object.keys(EVENTS).map(function (k) { return [k, EVENTS[k].name]; }), state.active, function (v) { state.active = v; openStops = {}; redraw(); })),
@@ -408,7 +430,10 @@
 
   function bringView() {
     var hu = hunt(), r = bring.result, ask = h("textarea", { id: "ask", rows: 12, value: aiPrompt(hu) }), copied = h("p", { class: "note", role: "status" });
-    var box = h("textarea", { id: "paste", rows: 10, value: bring.text, placeholder: "Clue 1\nPlace: the piano\nRiddle: I have 88 keys but can't open a door.\nHint: You can play a song on me.", oninput: function (x) { bring.text = x.target.value; } });
+    var box = h("textarea", { id: "paste", rows: 10, value: bring.text, placeholder: "Clue 1\nPlace: the piano\nRiddle: I have 88 keys but can't open a door.\nHint: You can play a song on me.", oninput: function (x) {
+      bring.text = x.target.value;
+      if (bring.result) { bring.result = null; preview.remove(); readBtn.textContent = "Read my clues"; } // the preview no longer matches
+    } });
     function show() { render(); var t = document.getElementById(bring.result ? "preview" : "problem"); if (t) { t.scrollIntoView({ block: "start" }); t.focus({ preventScroll: true }); } }
     function use(replace) {
       if (replace && written(hu.stops) && !window.confirm("Replace the clues you wrote yourself?")) return;
@@ -423,6 +448,15 @@
     }
     var room = MAX - hu.stops.length, total = r ? r.clues.length : 0;
     var gaps = r ? r.clues.filter(function (c) { return !c.place || !c.riddle; }).length : 0;
+    var readBtn = btn(r ? "quiet" : "primary", r ? "Read them again" : "Read my clues", function () { readClues(); show(); });
+    var preview = r && h("section", {}, h("h2", { id: "preview", tabindex: "-1" }, "Found " + clues(total) + (r.title ? " in “" + r.title + "”" : "")),
+        total > MAX && h("p", { class: "warn" }, "A hunt can have " + MAX + " clues, so only the first " + MAX + " will be used."),
+        gaps > 0 && h("p", { class: "warn" }, clues(gaps) + (gaps === 1 ? " is" : " are") + " missing a place or a riddle. You can fill that in after importing."),
+        h("ol", { class: "found-clues" }, r.clues.slice(0, MAX).map(function (c) {
+          return h("li", {}, h("strong", {}, c.place || "No hiding place yet"), h("p", {}, c.riddle || "No riddle yet"), c.hint && h("p", { class: "note" }, "Hint: " + c.hint), hu.codes && c.code && h("p", { class: "note" }, "Secret word: " + c.code));
+        })),
+        btn("primary", "Replace my " + clues(hu.stops.length), function () { use(true); }),
+        room > 0 && btn("quiet", total > room ? "Add the first " + room + " after my clues" : "Add after my clues", function () { use(false); }));
     return [
       h("header", {}, h("h1", { tabindex: "-1" }, "Import clues"), btn("quiet", "Back", function () { view = "setup"; render(); })),
       h("section", {}, h("h2", {}, "Write them with AI"),
@@ -442,15 +476,8 @@
         } })),
         field("Or paste them here", box),
         bring.error && h("p", { class: "warn", id: "problem", tabindex: "-1", role: "alert" }, bring.error),
-        h("div", { class: "row" }, btn(r ? "quiet" : "primary", r ? "Read them again" : "Read my clues", function () { readClues(); show(); }))),
-      r && h("section", {}, h("h2", { id: "preview", tabindex: "-1" }, "Found " + clues(total) + (r.title ? " in “" + r.title + "”" : "")),
-        total > MAX && h("p", { class: "warn" }, "A hunt can have " + MAX + " clues, so only the first " + MAX + " will be used."),
-        gaps > 0 && h("p", { class: "warn" }, clues(gaps) + (gaps === 1 ? " is" : " are") + " missing a place or a riddle. You can fill that in after importing."),
-        h("ol", { class: "found-clues" }, r.clues.slice(0, MAX).map(function (c) {
-          return h("li", {}, h("strong", {}, c.place || "No hiding place yet"), h("p", {}, c.riddle || "No riddle yet"), c.hint && h("p", { class: "note" }, "Hint: " + c.hint), hu.codes && c.code && h("p", { class: "note" }, "Secret word: " + c.code));
-        })),
-        btn("primary", "Replace my " + clues(hu.stops.length), function () { use(true); }),
-        room > 0 && btn("quiet", total > room ? "Add the first " + room + " after my clues" : "Add after my clues", function () { use(false); }))
+        h("div", { class: "row" }, readBtn)),
+      preview
     ];
   }
 
@@ -486,6 +513,13 @@
 
   /* ---------- render ---------- */
 
+  // Leaving a field by pressing a button fires "change" before the click. Redrawing right then would
+  // replace the button mid-press and lose the click, so wait until the press is over.
+  var pressing = false;
+  document.addEventListener("pointerdown", function () { pressing = true; }, true);
+  ["pointerup", "pointercancel"].forEach(function (t) { document.addEventListener(t, function () { pressing = false; }, true); });
+  function renderSoon() { setTimeout(function () { if (pressing) renderSoon(); else render(); }, 30); }
+
   var lastScreen = "";
   function render() {
     var c = ev().colors, root = document.documentElement, focusId = document.activeElement && document.activeElement.id;
@@ -502,6 +536,17 @@
     if (same && focusId && document.getElementById(focusId)) return document.getElementById(focusId).focus({ preventScroll: true });
     if (!same) { window.scrollTo(0, 0); var head = app.querySelector("h1"); if (head) head.focus({ preventScroll: true }); }
   }
+
+  // If another tab saved the hunt, pick that up here instead of overwriting it later.
+  function sync() {
+    var now = null;
+    try { now = localStorage.getItem(KEY); } catch (e) { /* storage off */ }
+    if (now === null || now === stored) return;
+    state = load(); openStops = {}; render();
+  }
+  window.addEventListener("storage", sync);
+  window.addEventListener("pageshow", sync);
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) sync(); });
 
   window.addEventListener("hashchange", function () { readHash(); render(); });
   readHash();

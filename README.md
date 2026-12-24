@@ -32,6 +32,8 @@ An optional `Secret word:` line sets the word for the tag. Numbered lists and ta
 
 In the GitHub repo, go to **Settings → Pages**, choose **Deploy from a branch**, then `main` and `/ (root)`. The page appears at `https://YOUR-NAME.github.io/scavenger-hunt/`. (On a free GitHub plan the repo must be public.)
 
+If you copied this repo, put your own address in the `canonical` line of `index.html`.
+
 Set up on one device, then use **Copy link for another device** to move the hunt over. Names, places and custom riddles are saved in the browser and in that link. They are never added to this repo.
 
 ## Make it your own

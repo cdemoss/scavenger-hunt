@@ -18,16 +18,34 @@ window.ClueImport = (function () {
   ];
   var HEADING = new RegExp("^(clue|riddle|day|stop|step|station|question)\\s*(?:#|no\\.?)?\\s*(\\d{1,2}|" + NUMBERS.join("|") + ")\\b\\s*(?:\\([^)]*\\))?\\s*(?:[:.)\\-\\u2013\\u2014]+\\s*(.*))?$", "i");
   var BARE = /^#?(\d{1,2})\s*[.):]\s*(.*)$/;
-  var CHATTER = /^(let me know|would you like|want me to|feel free|if you'?d like|i hope|hope (this|these|you)|enjoy|have fun|happy hunting)\b/i;
+  // An AI's closing remark. Only looked for after the last clue, so it can't eat a verse in the middle.
+  var CHATTER = /^(let me know|would you like|want me to|feel free|if you'?d like|(i )?hope (this|these|you|the kids)|enjoy (the|your) (hunt|game|day)|have fun (with|hunting)|happy hunting)\b/i;
+  // These words also turn up inside riddles ("Step 1: go up"), so they only head a clue if the document uses them that way.
+  var WEAK = /^(day|stop|step|station)$/;
+  var EMOJI = "[\\p{Extended_Pictographic}\\u{1F1E6}-\\u{1F1FF}\\u{1F3FB}-\\u{1F3FF}\\uFE0F\\u200D\\s]+";
+  var LEAD_EMOJI = new RegExp("^" + EMOJI, "u"), TAIL_EMOJI = new RegExp(EMOJI + "$", "u");
 
   function clean(line) {
     line = line.replace(/[\u00a0\u200b\ufeff]/g, " ").replace(/\u2019/g, "'").trim();
     if (/^([-*_=]\s*){3,}$/.test(line)) return "";
-    return line.replace(/^>\s*/, "").replace(/^#{1,6}\s+/, "").replace(/^[-*\u2022\u25e6\u25aa]\s+/, "").replace(/\*\*|__|`/g, "").replace(/^\*(.*)\*$/, "$1").trim();
+    return line.replace(/^>\s*/, "").replace(/^#{1,6}\s+/, "").replace(/^[-*\u2022\u25e6\u25aa]\s+/, "").replace(/\*\*|__|`/g, "").replace(/(^|\s)([*_])([^*_]+)\2(?=\s|$)/g, "$1$3").replace(/^(\d)\uFE0F?\u20E3\s*/, "$1. ").trim();
   }
   function label(line) {
     for (var i = 0; i < LABELS.length; i++) if (LABELS[i][1].test(line)) return { field: LABELS[i][0], rest: line.replace(LABELS[i][1], "") };
     return null;
+  }
+  // The line without decorative emoji, if that makes it a heading or label. Otherwise the line as written.
+  function plain(line) {
+    if (structural(line)) return line;
+    var front = line.replace(LEAD_EMOJI, ""), both = front.replace(TAIL_EMOJI, "");
+    return structural(front) ? front : structural(both) ? both : line;
+  }
+  function structural(line) { return HEADING.test(line) || !!label(line) || BARE.test(line); }
+  // Could "The Fridge" in "Clue 1: The Fridge" be the hiding place, rather than the riddle's first line?
+  function placeLike(text, kind) {
+    var words = text.split(/\s+/).length;
+    if (text.length > 40 || /[.!?,;:]$/.test(text) || /\b(i|i'm|i've|i'll|me|we|we're|you|you're|am|is|are|have|has)\b/i.test(text)) return false;
+    return kind === "bare" || kind === "riddle" ? words <= 3 && /^(the|a|an|your|our|my)\s/i.test(text) : words <= 6;
   }
   function tidy(s) { return s.trim().replace(/^["\u201c]([^"\u201c\u201d]*)["\u201d]$/, "$1").trim(); }
   function finish(c) {
@@ -58,26 +76,30 @@ window.ClueImport = (function () {
   function parse(text) {
     var raw = String(text).replace(/\r\n?/g, "\n").split("\n"), title = "";
     var table = parseTable(raw);
-    var out = [], cur = null, field = null, blank = false;
+    var out = [], cur = null, field = null, blank = false, kind = "";
+    var lines = raw.map(function (r) { return plain(clean(r.replace(/\t/g, " "))); });
+    var last = -1;
+    lines.forEach(function (line, i) { if (line && structural(line)) last = i; });
 
-    function start(n) { cur = { n: n, place: "", riddle: "", hint: "", code: "", lead: "", split: false }; out.push(cur); field = null; }
+    // kind: how this document marks its clues ("clue", "day", ... or "bare" numbers, or just "label"s)
+    function start(n, how) { cur = { n: n, kind: how, place: "", riddle: "", hint: "", code: "", lead: "", split: false }; out.push(cur); field = null; kind = how; }
     function put(f, value) {
       if (f === "skip") { field = "skip"; return; }
-      if (f === "title") { if (!cur) title = title || value; field = "skip"; return; }
-      if (!cur || (f !== "hint" && cur[f])) start(0);
+      if (f === "title") { if (!cur) title = title || value; field = !cur && !title ? "title" : "skip"; return; }
+      if (!cur || (f !== "hint" && cur[f])) start(0, kind || "label");
       cur[f] = cur[f] ? cur[f] + " " + value : value;
       field = f;
     }
 
-    raw.forEach(function (rawLine) {
-      var line = clean(rawLine.replace(/\t/g, " ")), m, l;
+    lines.forEach(function (line, i) {
+      var m, l;
       if (!line) { blank = true; return; }
       var afterBlank = blank; blank = false;
-      if ((m = HEADING.exec(line))) {
+      if ((m = HEADING.exec(line)) && !(WEAK.test(m[1].toLowerCase()) && kind && kind !== m[1].toLowerCase())) {
         var word = m[1].toLowerCase(), n = Number(m[2]) || NUMBERS.indexOf(m[2].toLowerCase()) + 1, rest = m[3] || "";
         var same = cur && cur.n === n && !cur.riddle;
         if (same && word === "riddle") { put("riddle", rest); return; }
-        if (!(same && !cur.place)) start(n);
+        if (same && !cur.place) { cur.kind = word; if (!WEAK.test(kind)) kind = word; } else start(n, WEAK.test(kind) ? kind : word);
         if ((l = label(rest))) put(l.field, l.rest);
         else if (rest) { cur.lead = rest; field = "lead"; }
         return;
@@ -85,12 +107,17 @@ window.ClueImport = (function () {
       if ((l = label(line))) { put(l.field, l.rest); return; }
       if ((m = BARE.exec(line))) {
         if ((l = label(m[2]))) { put(l.field, l.rest); return; }
-        start(Number(m[1]));
-        if (m[2]) { cur.lead = m[2]; field = "lead"; }
-        return;
+        if (!kind || kind === "bare") {
+          start(Number(m[1]), "bare");
+          if (m[2]) { cur.lead = m[2]; field = "lead"; }
+          return;
+        }
+        if (cur && !cur.riddle) line = m[2] || line; // a one-item list under "Clue 1"
       }
+      if (field === "title") { title = line; field = "skip"; return; }
+      if (cur && field && field in cur && !cur[field]) { cur[field] = line; return; } // the label was on a line of its own
       if (!cur || field === "skip") { if (cur && afterBlank && !cur.riddle) put("riddle", line); return; }
-      if (afterBlank && CHATTER.test(line)) { field = "skip"; return; }
+      if (afterBlank && i > last && CHATTER.test(line)) { field = "skip"; return; }
       if (field === "hint") { if (afterBlank) field = "skip"; else cur.hint += " " + line; return; }
       if (field === "place" || field === "code" || !field) { if (!cur.riddle) put("riddle", line); return; }
       if (field === "lead" && afterBlank && cur.lead.indexOf("\n") < 0) cur.split = true;
@@ -101,7 +128,7 @@ window.ClueImport = (function () {
       if (c.lead) {
         var parts = c.lead.split("\n"), first = parts[0], nameLike = first.length <= 40 && !/[.!?,;]$/.test(first);
         if (c.riddle) { if (!c.place && parts.length === 1) c.place = c.lead; }
-        else if (!c.place && c.split && nameLike) { c.place = first; c.riddle = parts.slice(1).join("\n"); }
+        else if (!c.place && parts.length > 1 && (c.split ? nameLike : placeLike(first, c.kind))) { c.place = first; c.riddle = parts.slice(1).join("\n"); }
         else c.riddle = c.lead;
       }
       return finish(c);
@@ -133,33 +160,58 @@ window.ClueImport = (function () {
     return fail("I can read .txt, .md and Word .docx files. For anything else, paste the text below.");
   }
 
-  // A .docx is a zip. Find word/document.xml through the central directory and inflate it.
+  var BAD_DOCX = "That Word file couldn't be read. Try pasting the text below.";
+
+  // A .docx is a zip. The text is in word/document.xml; word/numbering.xml says which lists are bullets.
   function docxText(buffer) {
-    var v = new DataView(buffer), bytes = new Uint8Array(buffer), bad = "That Word file couldn't be read. Try pasting the text below.";
-    var end = -1;
-    for (var i = bytes.length - 22; i >= 0 && i > bytes.length - 65558; i--) if (v.getUint32(i, true) === 0x06054b50) { end = i; break; }
-    if (end < 0) return fail(bad);
-    try {
-      var count = v.getUint16(end + 10, true), at = v.getUint32(end + 16, true);
-      for (var k = 0; k < count; k++) {
-        if (v.getUint32(at, true) !== 0x02014b50) return fail(bad);
-        var nameLen = v.getUint16(at + 28, true), method = v.getUint16(at + 10, true), size = v.getUint32(at + 20, true), local = v.getUint32(at + 42, true);
-        if (new TextDecoder().decode(bytes.subarray(at + 46, at + 46 + nameLen)) === "word/document.xml") {
-          var from = local + 30 + v.getUint16(local + 26, true) + v.getUint16(local + 28, true), data = bytes.slice(from, from + size);
-          if (method === 0) return Promise.resolve(xmlText(new TextDecoder().decode(data)));
-          if (method !== 8) return fail(bad);
-          if (!window.DecompressionStream) return fail("This browser is too old to open Word files. Paste the text below.");
-          return new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text().then(xmlText, function () { return fail(bad); });
-        }
-        at += 46 + nameLen + v.getUint16(at + 30, true) + v.getUint16(at + 32, true);
-      }
-    } catch (e) { /* offsets pointed outside the file */ }
-    return fail(bad);
+    var entries;
+    try { entries = zipEntries(buffer); } catch (e) { entries = {}; /* offsets pointed outside the file */ }
+    if (!entries["word/document.xml"]) return fail(BAD_DOCX);
+    var numbering = entries["word/numbering.xml"];
+    return Promise.all([inflate(entries["word/document.xml"]), numbering ? inflate(numbering).catch(function () { return ""; }) : ""])
+      .then(function (xml) { return xmlText(xml[0], bulletLists(xml[1])); });
   }
 
-  function xmlText(xml) {
-    var W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main", doc = new DOMParser().parseFromString(xml, "application/xml"), lines = [], item = 0;
-    function all(el, tag) { return Array.prototype.slice.call(el.getElementsByTagNameNS(W, tag)); }
+  function zipEntries(buffer) {
+    var v = new DataView(buffer), bytes = new Uint8Array(buffer), found = {}, end = -1;
+    for (var i = bytes.length - 22; i >= 0 && i > bytes.length - 65558; i--) if (v.getUint32(i, true) === 0x06054b50) { end = i; break; }
+    if (end < 0) return found;
+    var count = v.getUint16(end + 10, true), at = v.getUint32(end + 16, true);
+    for (var k = 0; k < count && v.getUint32(at, true) === 0x02014b50; k++) {
+      var nameLen = v.getUint16(at + 28, true), size = v.getUint32(at + 20, true), local = v.getUint32(at + 42, true);
+      var from = local + 30 + v.getUint16(local + 26, true) + v.getUint16(local + 28, true);
+      found[new TextDecoder().decode(bytes.subarray(at + 46, at + 46 + nameLen))] = { method: v.getUint16(at + 10, true), data: bytes.slice(from, from + size) };
+      at += 46 + nameLen + v.getUint16(at + 30, true) + v.getUint16(at + 32, true);
+    }
+    return found;
+  }
+
+  function inflate(entry) {
+    if (entry.method === 0) return Promise.resolve(new TextDecoder().decode(entry.data));
+    if (entry.method !== 8) return fail(BAD_DOCX);
+    if (!window.DecompressionStream) return fail("This browser is too old to open Word files. Paste the text below.");
+    return new Response(new Blob([entry.data]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text().catch(function () { return fail(BAD_DOCX); });
+  }
+
+  var W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+  function all(el, tag) { return Array.prototype.slice.call(el.getElementsByTagNameNS(W, tag)); }
+  function val(el) { return el ? el.getAttributeNS(W, "val") : null; }
+
+  // { numId: true } for each list whose top level is a bullet (or has no number)
+  function bulletLists(xml) {
+    var out = { 0: true }, abstract = {};
+    if (!xml) return out;
+    var doc = new DOMParser().parseFromString(xml, "application/xml");
+    all(doc, "abstractNum").forEach(function (a) {
+      var top = all(a, "lvl").filter(function (l) { return l.getAttributeNS(W, "ilvl") === "0"; })[0];
+      abstract[a.getAttributeNS(W, "abstractNumId")] = top ? val(all(top, "numFmt")[0]) : null;
+    });
+    all(doc, "num").forEach(function (n) { if (/^(bullet|none)$/.test(abstract[val(all(n, "abstractNumId")[0])])) out[n.getAttributeNS(W, "numId")] = true; });
+    return out;
+  }
+
+  function xmlText(xml, bullets) {
+    var doc = new DOMParser().parseFromString(xml, "application/xml"), lines = [], item = 0;
     function words(p) {
       return Array.prototype.slice.call(p.getElementsByTagNameNS(W, "*")).map(function (r) {
         return r.localName === "t" ? r.textContent : r.localName === "br" || r.localName === "cr" ? "\n" : r.localName === "tab" && r.parentNode.localName === "r" ? " " : "";
@@ -172,8 +224,8 @@ window.ClueImport = (function () {
         });
         else if (c.localName === "p") {
           // Word draws list numbers itself, so they aren't in the text. Put top-level ones back.
-          var num = all(c, "numPr")[0], level = num && all(num, "ilvl")[0], text = words(c);
-          var top = num && (!level || level.getAttributeNS(W, "val") === "0");
+          var num = all(c, "numPr")[0], level = num && val(all(num, "ilvl")[0]), text = words(c);
+          var top = num && (!level || level === "0") && !bullets[val(all(num, "numId")[0])];
           lines.push(top && text.trim() ? ++item + ". " + text : text);
         } else walk(c);
       });
