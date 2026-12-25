@@ -26,8 +26,24 @@
   function clues(n) { return n + (n === 1 ? " clue" : " clues"); }
 
   function defaultHunt(eventId) {
-    return { event: eventId, title: "", kids: "", level: "easy", codes: false, tag: window.TagArt.clean(),
+    return { event: eventId, title: "", kids: "", level: "easy", codes: false, tag: window.TagArt.clean(), days: [],
       stops: EVENTS[eventId].stops.map(function (_, i) { return defaultStop(eventId, i); }) };
+  }
+
+  // The name of a photo saved on this device.
+  function photoName(v) { return typeof v === "string" && /^p[a-z0-9]{1,20}$/.test(v) ? v : ""; }
+  // Does this clue show a built-in line that counts, like "On the third day..."? Its photo then belongs to that
+  // day (h.days), not to the clue, so it stays put when clues move. Every other photo is the clue's own (stop.photo).
+  function daily(h, i) { var e = EVENTS[h.event]; return !!e.numbered && !!e.stops[i] && typeof h.stops[i].subtitle !== "string"; }
+  function photoId(h, i) { return (daily(h, i) && h.days[i]) || h.stops[i].photo || ""; }
+  function setPhoto(h, i, name) { h.stops[i].photo = ""; if (daily(h, i)) h.days[i] = name; else h.stops[i].photo = name; }
+  // Changing whether a clue uses its day's line keeps the photo on that clue.
+  function setSubtitle(h, i, v) {
+    var s = h.stops[i], was = daily(h, i), name = photoId(h, i);
+    s.subtitle = v;
+    if (daily(h, i) === was) return;
+    if (was) { h.days[i] = ""; s.photo = name; }
+    else if (!h.days[i]) { h.days[i] = s.photo; s.photo = ""; }
   }
 
   // Everything loaded from storage or a link passes through here.
@@ -37,37 +53,59 @@
       s = s || {};
       return { spot: own(SPOTS, s.spot) ? s.spot : "custom", place: str(s.place, 120), riddle: str(s.riddle, 1500), hint: str(s.hint, 500), code: str(s.code, 30),
         subtitle: typeof s.subtitle === "string" ? s.subtitle.slice(0, 200) : null, // null: use the built-in line. "": cleared on purpose.
-        photo: typeof s.photo === "string" && /^p[a-z0-9]{1,20}$/.test(s.photo) ? s.photo : "" }; // the name of a photo saved on this device
+        photo: photoName(s.photo) };
     });
     while (stops.length < MIN) stops.push(defaultStop(raw.event, stops.length, stops));
-    return { event: raw.event, title: str(raw.title, 80), kids: str(raw.kids, 80),
-      level: ["easy", "medium", "hard"].indexOf(raw.level) >= 0 ? raw.level : "easy", codes: raw.codes === true, tag: window.TagArt.clean(raw.tag), stops: stops };
+    var numbered = EVENTS[raw.event].numbered, days = numbered && Array.isArray(raw.days) ? EVENTS[raw.event].stops.map(function (_, i) { return photoName(raw.days[i]); }) : [];
+    var out = { event: raw.event, title: str(raw.title, 80), kids: str(raw.kids, 80),
+      level: ["easy", "medium", "hard"].indexOf(raw.level) >= 0 ? raw.level : "easy", codes: raw.codes === true, tag: window.TagArt.clean(raw.tag), days: days, stops: stops };
+    // Hunts saved before days had their own photos kept them on the clues.
+    if (numbered && !Array.isArray(raw.days)) stops.forEach(function (s, i) { if (daily(out, i)) { days[i] = s.photo; s.photo = ""; } });
+    return out;
   }
 
   function freshProgress() { return { at: 0, phase: "cover", hints: 0 }; }
 
   // Photos for the tags. Kept apart from the hunt so they never go into a share link.
   // photos[event] is the list shared by all its tags. photos.clues holds single clues' own photos, by the name in stop.photo.
-  var PHOTOS = "scavenger-hunt-photos-v1", MAX_PHOTOS = 6, photoMsg = "", photoAt = "", photosStored = null;
+  var PHOTOS = "scavenger-hunt-photos-v2", OLD_PHOTOS = "scavenger-hunt-photos-v1", MAX_PHOTOS = 6, photoMsg = "", photoAt = "", photosStored = null;
   var NO_ROOM = "There isn't room on this device to save that photo. Remove one you don't need, then try again.";
   var photos = loadPhotos();
   function isPhoto(v) { return typeof v === "string" && /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(v); }
+  // The first version with photos deletes any it doesn't recognize, and may still be open in another tab.
+  // So this version keeps them under a new name, and moves over whatever it finds under the old one.
+  function movePhotos() {
+    var old = localStorage.getItem(OLD_PHOTOS);
+    if (old === null) return;
+    var from = {}, to = {};
+    try { from = JSON.parse(old) || {}; } catch (e) { /* damaged */ }
+    try { to = JSON.parse(localStorage.getItem(PHOTOS)) || {}; } catch (e) { /* damaged */ }
+    Object.keys(EVENTS).forEach(function (id) {
+      var have = Array.isArray(to[id]) ? to[id] : [], more = Array.isArray(from[id]) ? from[id] : [];
+      to[id] = have.concat(more.filter(function (p) { return have.indexOf(p) < 0; })).slice(0, MAX_PHOTOS);
+    });
+    to.clues = Object.assign({}, from.clues, to.clues);
+    localStorage.removeItem(OLD_PHOTOS); // first, to make room
+    try { localStorage.setItem(PHOTOS, JSON.stringify(to)); } catch (e) { localStorage.setItem(OLD_PHOTOS, old); }
+  }
   function loadPhotos() {
     var out = {}, raw = null;
-    try { photosStored = localStorage.getItem(PHOTOS); raw = JSON.parse(photosStored); } catch (e) { /* storage off or damaged */ }
+    try { movePhotos(); photosStored = localStorage.getItem(PHOTOS); raw = JSON.parse(photosStored); } catch (e) { /* storage off or damaged */ }
     Object.keys(EVENTS).forEach(function (id) { out[id] = raw && Array.isArray(raw[id]) ? raw[id].filter(isPhoto).slice(0, MAX_PHOTOS) : []; });
     out.clues = {};
     var one = raw && raw.clues && typeof raw.clues === "object" ? raw.clues : {};
     Object.keys(one).forEach(function (k) { if (isPhoto(one[k])) out.clues[k] = one[k]; });
     return out;
   }
-  // Returns false, and puts everything back, if it doesn't fit. The spare room is so the hunt itself can always be saved.
+  // Returns false, and puts everything back, if it doesn't fit. Adding a photo must leave spare room, so the hunt itself can always be saved.
   function savePhotos() {
     var old = photosStored, text = JSON.stringify(photos), spare = PHOTOS + "-spare";
     try {
       localStorage.setItem(PHOTOS, text);
-      localStorage.setItem(spare, new Array(300001).join("x"));
-      localStorage.removeItem(spare);
+      if (text.length > (old || "").length) {
+        localStorage.setItem(spare, new Array(300001).join("x"));
+        localStorage.removeItem(spare);
+      }
       photosStored = text;
       return true;
     } catch (e) {
@@ -76,11 +114,13 @@
       return false;
     }
   }
-  function photoOf(s) { return s.photo && own(photos.clues, s.photo) ? photos.clues[s.photo] : ""; }
+  function photoNamed(name) { return name && own(photos.clues, name) ? photos.clues[name] : ""; }
+  function photoOf(h, i) { return photoNamed(photoId(h, i)); }
+  function photoNames(h) { return h.days.concat(h.stops.map(function (s) { return s.photo; })).filter(Boolean); }
   // Forget photos whose clue is gone.
   function tidyPhotos() {
     var used = {};
-    Object.keys(state.hunts).forEach(function (id) { state.hunts[id].stops.forEach(function (s) { if (s.photo) used[s.photo] = true; }); });
+    Object.keys(state.hunts).forEach(function (id) { photoNames(state.hunts[id]).forEach(function (n) { used[n] = true; }); });
     var extra = function (k) { return !own(used, k); };
     if (!Object.keys(photos.clues).some(extra)) return;
     photos = loadPhotos();
@@ -105,14 +145,41 @@
     });
   }
 
+  // A tab still running an older version of this app saves hunts without their tag style or photo names.
+  // This copy puts them back, so the photos aren't mistaken for unused ones and deleted.
+  var LOOKS = "scavenger-hunt-looks-v1";
+  function clueText(s) { return [s.spot, s.place, s.riddle].join("\n"); }
+  function saveLooks() {
+    var out = {};
+    Object.keys(state.hunts).forEach(function (id) {
+      var h = state.hunts[id];
+      out[id] = { tag: h.tag, days: h.days, clues: h.stops.filter(function (s) { return s.photo; }).map(function (s) { return [clueText(s), s.photo]; }) };
+    });
+    localStorage.setItem(LOOKS, JSON.stringify(out));
+  }
+  function restoreLook(raw, look) {
+    if (!raw || typeof raw !== "object" || !look || !Array.isArray(raw.stops)) return raw;
+    var out = Object.assign({}, raw);
+    if (!Array.isArray(raw.days) && Array.isArray(look.days)) out.days = look.days;
+    if (raw.tag) return out;
+    out.tag = look.tag;
+    var left = Array.isArray(look.clues) ? look.clues.slice() : [];
+    out.stops = raw.stops.map(function (s) {
+      var k = s ? left.findIndex(function (c) { return Array.isArray(c) && c[0] === clueText(s); }) : -1;
+      return k < 0 ? s : Object.assign({}, s, { photo: left.splice(k, 1)[0][1] });
+    });
+    return out;
+  }
+
   var stored = null; // what this tab last read from or wrote to storage
   function load() {
-    var s = { active: "christmas", hunts: {}, progress: {} }, raw = null;
+    var s = { active: "christmas", hunts: {}, progress: {} }, raw = null, looks = null;
+    try { looks = JSON.parse(localStorage.getItem(LOOKS)); } catch (e) { /* storage off or damaged */ }
     try { stored = localStorage.getItem(KEY); raw = JSON.parse(stored); } catch (e) { /* storage off or damaged: use defaults */ }
     if (raw && typeof raw === "object") {
       if (own(EVENTS, raw.active)) s.active = raw.active;
       Object.keys(EVENTS).forEach(function (id) {
-        var h = cleanHunt(raw.hunts && raw.hunts[id]);
+        var h = cleanHunt(restoreLook(raw.hunts && raw.hunts[id], looks && looks[id]));
         if (!h) return;
         s.hunts[id] = h;
         var p = raw.progress && raw.progress[id];
@@ -122,7 +189,7 @@
     }
     return s;
   }
-  function save() { try { var text = JSON.stringify(state); localStorage.setItem(KEY, text); stored = text; } catch (e) { /* still playable without saving */ } tidyPhotos(); }
+  function save() { try { var text = JSON.stringify(state); localStorage.setItem(KEY, text); stored = text; saveLooks(); } catch (e) { /* still playable without saving */ } tidyPhotos(); }
 
   var state = load();
   function hunt() { return state.hunts[state.active] || (state.hunts[state.active] = defaultHunt(state.active)); }
@@ -388,15 +455,15 @@
   }
 
   function written(list) { return list.some(function (s) { return s.riddle.trim() || s.hint.trim() || s.place.trim() || (s.subtitle || "").trim() || (s.code.trim() && !builtInWord(s.code)); }); }
-  function added(list) { return written(list) || list.some(photoOf); }
+  function added(list) { return written(list) || list.some(function (s) { return photoNamed(s.photo); }); }
   function builtInWord(c) { return /^STAR\d+$/.test(c) || Object.keys(EVENTS).some(function (k) { return EVENTS[k].stops.some(function (b) { return b.code === c; }); }); }
 
   function setup() {
     var hu = hunt(), p = prog(), e = ev(), warnBox = h("div", { "aria-live": "polite" });
-    function touch() { save(); warn(); buildTags(); showSample(); }
+    function touch() { save(); warn(); tagsLater(); showSample(); }
     var sample = h("div", { class: "sample" });
     // The sample is a clue with its own photo, if there is one.
-    function showSample() { sample.replaceChildren(tagFor(hu, Math.max(0, hu.stops.findIndex(photoOf)))); }
+    function showSample() { sample.replaceChildren(tagFor(hu, Math.max(0, hu.stops.findIndex(function (_, i) { return photoOf(hu, i); })))); }
     function style(key, label, choices) {
       return field(label, select("tag-" + key, Object.keys(choices).map(function (k) { return [k, choices[k]]; }), hu.tag[key], function (v) { hu.tag[key] = v; redraw(); }));
     }
@@ -432,21 +499,6 @@
       grew(had); redraw();
       document.getElementById("place" + had).focus();
     }
-    // "On the third day..." belongs to third place, not to a clue, so its photo stays there too when clues move.
-    // A clue with its own subtitle keeps its own photo.
-    function daily(s) { return !!e.numbered && typeof s.subtitle !== "string"; }
-    function keepDays(change) {
-      var left = {};
-      hu.stops.forEach(function (s, i) { if (daily(s)) left[i] = s.photo || ""; });
-      change();
-      var open = [];
-      hu.stops.forEach(function (s, i) {
-        if (!daily(s)) return;
-        if (own(left, String(i))) { s.photo = left[i]; delete left[i]; } else open.push(s);
-      });
-      var rest = Object.keys(left).map(function (k) { return left[k]; });
-      open.forEach(function (s, n) { s.photo = rest[n] || ""; });
-    }
     // Moving a clue the kids have solved, or moving one ahead of it, would make them skip or repeat one,
     // so that starts the hunt over (after asking).
     var solved = p.phase === "clue" ? p.at : p.phase === "found" ? p.at + 1 : 0;
@@ -460,7 +512,7 @@
       // Each secret word travels with its clue.
       if (hu.codes) hu.stops.map(function (_, i) { return codeFor(hu, i); }).forEach(function (c, i) { hu.stops[i].code = c; });
       var current = hu.stops[p.at], open = hu.stops.map(function (_, i) { return !!openStops[i]; });
-      keepDays(function () { hu.stops.splice(to, 0, hu.stops.splice(from, 1)[0]); });
+      hu.stops.splice(to, 0, hu.stops.splice(from, 1)[0]);
       open.splice(to, 0, open.splice(from, 1)[0]);
       openStops = Object.assign({}, open);
       if (p.phase === "clue" && hu.stops[p.at] !== current) p.hints = 0;
@@ -524,11 +576,8 @@
     }
 
     function removeStop(i) {
-      var days = daily(hu.stops[i]) ? hu.stops.filter(daily) : [], lastDay = days[days.length - 1];
-      var note = written([hu.stops[i]]) || (!days.length && photoOf(hu.stops[i])) ? " What you added to it will be lost." : "";
-      if (lastDay && photoOf(lastDay)) note += " The other photos stay with their days, so the last day's photo goes.";
-      if (note && !window.confirm("Remove this clue?" + note)) return;
-      keepDays(function () { hu.stops.splice(i, 1); });
+      if (added([hu.stops[i]]) && !window.confirm("Remove this clue? What you added to it will be lost.")) return;
+      hu.stops.splice(i, 1);
       var end = hu.stops.length - 1;
       if (i < p.at) p.at--;
       else if (i === p.at && (p.phase === "clue" || p.phase === "found")) Object.assign(p, p.at > end ? { at: end, phase: "done", hints: 0 } : { phase: "clue", hints: 0 });
@@ -548,7 +597,7 @@
       var idea = select("spot" + i, opts, s.spot, function (v) {
         if (v === "custom") { var name = document.getElementById("place" + i).value; own(); s.place = name; return redraw(); }
         if (written([s]) && !window.confirm("Swap in the ready-made clue? What you wrote for this one will be lost.")) return redraw();
-        s.spot = v; s.riddle = ""; s.hint = ""; s.place = ""; s.subtitle = null; redraw();
+        s.spot = v; s.riddle = ""; s.hint = ""; s.place = ""; setSubtitle(hu, i, null); redraw();
       });
       // Renaming a ready-made place turns it into the user's own clue, keeping the words on screen.
       function own() {
@@ -557,9 +606,9 @@
         s.spot = "custom"; idea.value = "custom"; if (tip) tip.remove();
       }
       var line = h("input", { id: "subtitle" + i, maxlength: 200, value: info.verse, placeholder: stopLabel(i), oninput: function (x) {
-        s.subtitle = x.target.value === stopInfo(hu, i).line ? null : x.target.value; touch(); showLine(); } });
+        setSubtitle(hu, i, x.target.value === stopInfo(hu, i).line ? null : x.target.value); touch(); showLine(); } });
       var lineNote = h("p", { class: "note" });
-      var lineBack = btn("link", "Use the original subtitle", function () { s.subtitle = null; touch(); showLine(); line.focus(); });
+      var lineBack = btn("link", "Use the original subtitle", function () { setSubtitle(hu, i, null); touch(); showLine(); line.focus(); });
       // The built-in line can depend on the place and riddle, so keep the box in step with them.
       function showLine() {
         var now = stopInfo(hu, i);
@@ -569,12 +618,12 @@
         lineBack.hidden = typeof s.subtitle !== "string" || !now.line;
       }
       showLine();
-      var pic = photoOf(s), photoBox = [
+      var pic = photoOf(hu, i), photoBox = [
         field(pic ? "Change this clue's photo" : "Photo for this clue's tag (optional)", h("input", { id: "photo" + i, type: "file", accept: "image/*", onchange: function (x) { addCluePhoto(x, s); } })),
         pic && h("div", { class: "photos" }, h("figure", {}, h("img", { src: pic, alt: "Photo for " + stopLabel(i) }),
-          btn("link", "Remove", function () { s.photo = ""; photoMsg = ""; redraw(); var again = document.getElementById("photo" + i); if (again) again.focus(); }, { "aria-label": "Remove the photo for " + stopLabel(i) }))),
+          btn("link", "Remove", function () { setPhoto(hu, i, ""); photoMsg = ""; redraw(); var again = document.getElementById("photo" + i); if (again) again.focus(); }, { "aria-label": "Remove the photo for " + stopLabel(i) }))),
         photoMsg && photoAt === s && h("p", { class: "warn", role: "alert" }, photoMsg),
-        h("p", { class: "note" }, "Printed on the left of this tag. " + (daily(s) ? "It stays with this day if you change the order." : "It moves with this clue if you change the order."))];
+        h("p", { class: "note" }, "Printed on the left of this tag. " + (daily(hu, i) ? "It stays with this day if you change the order." : "It moves with this clue if you change the order."))];
       var canMove = hu.stops.length > 1;
       return h("div", { class: "stop" }, canMove && gripFor(i, info.place), h("details", { open: !!openStops[i], ontoggle: function (x) { openStops[i] = x.target.open; } },
         h("summary", {}, stopLabel(i) + ": ", sum),
@@ -614,7 +663,7 @@
 
     var started = p.phase !== "cover";
     var jump = hu.stops.map(function (_, i) { return [i, stopLabel(i)]; });
-    warn(); buildTags(); showSample();
+    warn(); tagsLater(); showSample();
     function addPhotos(x) {
       var files = Array.prototype.slice.call(x.target.files), id = hu.event, failed = 0;
       Promise.all(files.map(function (f) { return shrink(f).catch(function () { failed++; return null; }); })).then(function (found) {
@@ -633,12 +682,13 @@
       if (!file) return;
       shrink(file).then(function (src) {
         // The clue may have been removed, or reloaded from another tab, while the photo was being read.
-        if (!state.hunts[id] || state.hunts[id].stops.indexOf(s) < 0) return;
+        var at = state.hunts[id] ? state.hunts[id].stops.indexOf(s) : -1;
+        if (at < 0) return;
         var name = "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
         photos = loadPhotos();
         photos.clues[name] = src;
         photoAt = s; photoMsg = "";
-        if (savePhotos()) s.photo = name; else photoMsg = NO_ROOM;
+        if (savePhotos()) setPhoto(state.hunts[id], at, name); else photoMsg = NO_ROOM;
         save(); render();
       }, function () { photoAt = s; photoMsg = "That file couldn't be read. Try a JPEG or PNG."; render(); });
     }
@@ -721,10 +771,10 @@
     } });
     function show() { render(); var t = document.getElementById(bring.result ? "preview" : "problem"); if (t) { t.scrollIntoView({ block: "start" }); t.focus({ preventScroll: true }); } }
     function use(replace) {
-      if (replace && added(hu.stops) && !window.confirm("Replace your clues? The words and photos you added to them will be lost.")) return;
+      if (replace && added(hu.stops) && !window.confirm("Replace your clues? What you added to them will be lost." + (hu.days.some(photoNamed) ? " Photos for the numbered days stay with their days." : ""))) return;
       var had = replace ? 0 : hu.stops.length;
-      var added = r.clues.slice(0, MAX - had).map(function (c) { return { spot: "custom", place: c.place, riddle: c.riddle, hint: c.hint, code: c.code, subtitle: c.subtitle || null }; });
-      var next = cleanHunt(Object.assign({}, hu, { stops: (replace ? [] : hu.stops).concat(added), title: replace && r.title ? r.title : hu.title }));
+      var extra = r.clues.slice(0, MAX - had).map(function (c) { return { spot: "custom", place: c.place, riddle: c.riddle, hint: c.hint, code: c.code, subtitle: c.subtitle || null }; });
+      var next = cleanHunt(Object.assign({}, hu, { stops: (replace ? [] : hu.stops).concat(extra), title: replace && r.title ? r.title : hu.title }));
       for (var i = had; i < next.stops.length; i++) giveWord(next, i);
       state.hunts[state.active] = next;
       if (replace) state.progress[state.active] = freshProgress();
@@ -779,30 +829,59 @@
   }
 
   // Browsers print the page title at the top of the paper and use it to name a saved PDF.
-  function printSheet(build) { build(); document.title = sheetTitle; window.print(); }
-  window.addEventListener("beforeprint", function () { sheet(); document.title = sheetTitle; });
+  function printSheet(build) {
+    build();
+    photosReady().then(function () { document.title = sheetTitle; window.print(); });
+  }
+  // The browser copies the page the moment it prints, so every photo has to be loaded by then.
+  function photosReady() {
+    var waits = Array.prototype.map.call(document.querySelectorAll("#tags image"), function (el) {
+      return new Promise(function (ok) { el.addEventListener("load", ok); el.addEventListener("error", ok); });
+    });
+    return Promise.race([Promise.all(waits), new Promise(function (ok) { setTimeout(ok, waits.length ? 3000 : 0); })]);
+  }
+  // The sheet is hidden on screen, so it is only rebuilt once typing pauses, or when it's needed.
+  var tagTimer = 0, builtOn = ""; // builtOn: the day the sheet was built, or "" if it's out of date
+  function tagsLater() { sheet = buildTags; builtOn = ""; clearTimeout(tagTimer); tagTimer = setTimeout(buildTags, 400); }
+  function built(kind) { sheet = kind; builtOn = new Date().toDateString(); clearTimeout(tagTimer); }
+  window.addEventListener("beforeprint", function () { if (builtOn !== new Date().toDateString()) sheet(); document.title = sheetTitle; });
   window.addEventListener("afterprint", function () { setTimeout(function () { document.title = APP; }, 1000); });
 
   function buildTags() {
-    sheet = buildTags;
+    built(buildTags);
     var hu = hunt(), head = h("h1", { class: "sheet" }, nameSheet("Clue Sheet"));
     document.getElementById("tags").replaceChildren.apply(document.getElementById("tags"), [head].concat(hu.stops.map(function (_, i) { return tagFor(hu, i); })));
+  }
+
+  // The largest size, as a share of the tag's width, that fits a secret word without splitting it. A phrase may use two lines.
+  var ruler = document.createElement("canvas").getContext("2d");
+  function wordSize(text) {
+    function wide(t) { ruler.font = "700 100px ui-rounded, 'SF Pro Rounded', system-ui, sans-serif"; return ruler.measureText(t).width / 100 + t.length * .06; }
+    for (var size = 6; size > 2.5; size -= .25) {
+      var room = 44 / size, lines = 1, line = "", fits = true;
+      text.split(/\s+/).forEach(function (w) {
+        if (wide(w) > room) fits = false;
+        if (line && wide(line + " " + w) > room) { lines++; line = w; } else line = line ? line + " " + w : w;
+      });
+      if (fits && (lines === 1 || (lines === 2 && size <= 5))) return size;
+    }
+    return 2.5;
   }
 
   // One printed tag: the drawing from tags.js with this clue's words on top.
   function tagFor(hu, i) {
     var s = stopInfo(hu, i), art = h("div", { class: "art" });
-    art.innerHTML = window.TagArt.draw(hu.tag, hu.event, i, photos[hu.event], photoOf(hu.stops[i]));
+    art.innerHTML = window.TagArt.draw(hu.tag, hu.event, i, photos[hu.event], photoOf(hu, i));
     var tag = h("div", { class: "ptag font-" + hu.tag.font }, art,
       h("div", { class: "words" + (s.verse.length > 90 ? " long" : "") }, h("b", {}, stopLabel(i)),
         s.verse && h("i", {}, s.verse.split(/(\S+-\S+)/).map(function (t, k) { return k % 2 ? h("span", {}, t) : t; }))),
-      hu.codes && h("div", { class: "secret" }, h("span", {}, "Secret word"), h("strong", {}, s.code)));
+      hu.codes && h("div", { class: "secret" }, h("span", {}, "Secret word"), h("strong", { style: "font-size:" + wordSize(s.code) + "cqw" }, s.code)));
     tag.style.color = window.TagArt.ink(hu.tag, hu.event);
     return tag;
   }
 
   function buildAnswers() {
-    sheet = buildAnswers;
+    built(buildAnswers);
     var hu = hunt(), heads = ["Clue", "Hiding place"].concat(hu.codes ? ["Secret word"] : [], ["Riddle"]);
     document.getElementById("tags").replaceChildren(h("div", { class: "answers" },
       h("h1", { class: "sheet" }, nameSheet("Answer Sheet")),
@@ -817,8 +896,11 @@
   function importView() {
     var back = btn(incoming ? "link" : "primary", incoming ? "No, keep what's here" : "Go to the hunt", function () { incoming = null; view = "play"; render(); });
     if (!incoming) return h("main", { class: "stage cover" }, h("h1", { tabindex: "-1" }, "That link didn't work"), h("p", {}, "It may have been cut short. Copy it again from the setup page."), back);
+    var here = state.hunts[incoming.event], kept = photoNames(incoming);
+    var lost = here ? photoNames(here).filter(function (n, k, all) { return photoNamed(n) && kept.indexOf(n) < 0 && all.indexOf(n) === k; }).length : 0;
     return h("main", { class: "stage cover" }, h("h1", { tabindex: "-1" }, "Load this hunt?"),
       h("p", {}, (incoming.title.trim() || EVENTS[incoming.event].title) + ", with " + clues(incoming.stops.length) + ". It replaces the " + EVENTS[incoming.event].name + " hunt on this device."),
+      lost > 0 && h("p", {}, "It also deletes the " + (lost === 1 ? "photo" : lost + " photos") + " you added to that hunt's clues."),
       btn("primary", "Load the hunt", function () {
         state.active = incoming.event; state.hunts[incoming.event] = incoming; state.progress[incoming.event] = freshProgress();
         incoming = null; view = "play"; save(); render();
@@ -836,6 +918,7 @@
 
   var lastScreen = "";
   function render() {
+    builtOn = ""; // whatever changed may show on the printed sheet
     var c = ev().colors, root = document.documentElement, focusId = document.activeElement && document.activeElement.id;
     Object.keys(c).forEach(function (k) { root.style.setProperty("--" + k, c[k]); });
     var paper = view === "setup" || view === "bring";
@@ -853,9 +936,9 @@
 
   // If another tab saved the hunt, pick that up here instead of overwriting it later.
   function sync() {
-    var now = null, pics = null;
-    try { now = localStorage.getItem(KEY); pics = localStorage.getItem(PHOTOS); } catch (e) { /* storage off */ }
-    var newPics = pics !== photosStored, newHunt = now !== null && now !== stored;
+    var now = null, pics = null, moved = false;
+    try { now = localStorage.getItem(KEY); pics = localStorage.getItem(PHOTOS); moved = localStorage.getItem(OLD_PHOTOS) !== null; } catch (e) { /* storage off */ }
+    var newPics = pics !== photosStored || moved, newHunt = now !== null && now !== stored;
     if (newPics) photos = loadPhotos();
     if (newHunt) { state = load(); openStops = {}; }
     if (newPics || newHunt) render();

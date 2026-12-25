@@ -84,13 +84,14 @@
       var clip = id + "p" + x;
       return '<clipPath id="' + clip + '"><circle cx="' + (x + 33) + '" cy="212" r="33"/></clipPath>' +
         '<image href="' + src + '" x="' + x + '" y="179" width="66" height="66" preserveAspectRatio="xMidYMid slice" clip-path="url(#' + clip + ')"' +
-        (t.colors === "ink" ? ' style="filter:grayscale(1)"' : "") + '/>' +
+        (t.colors === "ink" ? ' filter="url(#' + id + 'gray)"' : "") + '/>' +
         '<circle cx="' + (x + 33) + '" cy="212" r="33" fill="none" stroke="' + p.gold + '" stroke-width="4"/>';
     }
     // Left, then right: the clue's own photo with a shared one, or two shared ones. Drawings fill any gap.
     var show = (single ? [single] : []).concat(mine ? [mine[i % mine.length]].concat(mine.length > 1 && !single ? [mine[(i + 1) % mine.length]] : []) : []);
     var pair = (show[0] ? photo(show[0], 27) : at(left, 30, 182)) + (show[1] ? photo(show[1], 267) : at(right, 270, 182));
     return '<svg viewBox="0 0 360 270" aria-hidden="true"><clipPath id="' + id + '"><path d="' + OUTLINE + '"/></clipPath>' +
+      (t.colors === "ink" && show.length ? '<filter id="' + id + 'gray" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB"><feColorMatrix type="saturate" values="0"/></filter>' : "") +
       '<g clip-path="url(#' + id + ')"><path fill="' + p.frame + '" d="' + OUTLINE + '"/>' + pattern(border, p) + "</g>" +
       '<path fill="' + p.paper + '" stroke="' + p.gold + '" stroke-width="3" d="' + INSIDE + '"/>' +
       '<circle cx="180" cy="36" r="8" fill="#fff" stroke="' + p.gold + '" stroke-width="5"/>' +
