@@ -70,8 +70,8 @@
   var OUTLINE = "M40 3H320L357 40V267H3V40Z", INSIDE = "M45 22H315L338 45V248H22V45Z";
   var count = 0; // each clip path needs its own id
 
-  // The whole decoration for tag number i (from 0).
-  function draw(settings, eventId, i, photos) {
+  // The whole decoration for tag number i (from 0). photos are shared by all the tags; single is this clue's own.
+  function draw(settings, eventId, i, photos, single) {
     var t = clean(settings), p = palette(t.colors, eventId), theme = THEMES[t.colors] || THEMES[eventId] || THEMES.treasure;
     var border = t.border === "auto" ? theme.border : t.border, id = "band" + (++count);
     function at(name, x, y) { return ART[name] ? '<g transform="translate(' + x + " " + y + ')">' + ART[name](p) + "</g>" : ""; }
@@ -80,18 +80,21 @@
     var picture = t.picture === "photos" ? "auto" : t.picture;
     var left = picture === "auto" ? theme.pics[i % theme.pics.length] : picture;
     var right = picture === "auto" ? theme.pics[(i + 1) % theme.pics.length] : picture;
-    function photo(n, x) {
-      var clip = id + "p" + n, src = mine[(i + n) % mine.length];
+    function photo(src, x) {
+      var clip = id + "p" + x;
       return '<clipPath id="' + clip + '"><circle cx="' + (x + 33) + '" cy="212" r="33"/></clipPath>' +
         '<image href="' + src + '" x="' + x + '" y="179" width="66" height="66" preserveAspectRatio="xMidYMid slice" clip-path="url(#' + clip + ')"' +
         (t.colors === "ink" ? ' style="filter:grayscale(1)"' : "") + '/>' +
         '<circle cx="' + (x + 33) + '" cy="212" r="33" fill="none" stroke="' + p.gold + '" stroke-width="4"/>';
     }
+    // Left, then right: the clue's own photo with a shared one, or two shared ones. Drawings fill any gap.
+    var show = (single ? [single] : []).concat(mine ? [mine[i % mine.length]].concat(mine.length > 1 && !single ? [mine[(i + 1) % mine.length]] : []) : []);
+    var pair = (show[0] ? photo(show[0], 27) : at(left, 30, 182)) + (show[1] ? photo(show[1], 267) : at(right, 270, 182));
     return '<svg viewBox="0 0 360 270" aria-hidden="true"><clipPath id="' + id + '"><path d="' + OUTLINE + '"/></clipPath>' +
       '<g clip-path="url(#' + id + ')"><path fill="' + p.frame + '" d="' + OUTLINE + '"/>' + pattern(border, p) + "</g>" +
       '<path fill="' + p.paper + '" stroke="' + p.gold + '" stroke-width="3" d="' + INSIDE + '"/>' +
       '<circle cx="180" cy="36" r="8" fill="#fff" stroke="' + p.gold + '" stroke-width="5"/>' +
-      (mine ? photo(0, 27) + (mine.length > 1 ? photo(1, 267) : at(right, 270, 182)) : at(left, 30, 182) + at(right, 270, 182)) +
+      pair +
       '<path fill="none" stroke="#555" stroke-width="1" stroke-dasharray="6 4" d="' + OUTLINE + '"/></svg>';
   }
 

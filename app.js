@@ -36,7 +36,8 @@
     var stops = raw.stops.slice(0, MAX).map(function (s) {
       s = s || {};
       return { spot: own(SPOTS, s.spot) ? s.spot : "custom", place: str(s.place, 120), riddle: str(s.riddle, 1500), hint: str(s.hint, 500), code: str(s.code, 30),
-        subtitle: typeof s.subtitle === "string" ? s.subtitle.slice(0, 200) : null }; // null: use the built-in line. "": cleared on purpose.
+        subtitle: typeof s.subtitle === "string" ? s.subtitle.slice(0, 200) : null, // null: use the built-in line. "": cleared on purpose.
+        photo: typeof s.photo === "string" && /^p[a-z0-9]{1,20}$/.test(s.photo) ? s.photo : "" }; // the name of a photo saved on this device
     });
     while (stops.length < MIN) stops.push(defaultStop(raw.event, stops.length, stops));
     return { event: raw.event, title: str(raw.title, 80), kids: str(raw.kids, 80),
@@ -46,17 +47,45 @@
   function freshProgress() { return { at: 0, phase: "cover", hints: 0 }; }
 
   // Photos for the tags. Kept apart from the hunt so they never go into a share link.
-  var PHOTOS = "scavenger-hunt-photos-v1", MAX_PHOTOS = 6, photoMsg = "";
+  // photos[event] is the list shared by all its tags. photos.clues holds single clues' own photos, by the name in stop.photo.
+  var PHOTOS = "scavenger-hunt-photos-v1", MAX_PHOTOS = 6, photoMsg = "", photoAt = "", photosStored = null;
+  var NO_ROOM = "There isn't room on this device to save that photo. Remove one you don't need, then try again.";
   var photos = loadPhotos();
   function isPhoto(v) { return typeof v === "string" && /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(v); }
   function loadPhotos() {
     var out = {}, raw = null;
-    try { raw = JSON.parse(localStorage.getItem(PHOTOS)); } catch (e) { /* storage off or damaged */ }
+    try { photosStored = localStorage.getItem(PHOTOS); raw = JSON.parse(photosStored); } catch (e) { /* storage off or damaged */ }
     Object.keys(EVENTS).forEach(function (id) { out[id] = raw && Array.isArray(raw[id]) ? raw[id].filter(isPhoto).slice(0, MAX_PHOTOS) : []; });
+    out.clues = {};
+    var one = raw && raw.clues && typeof raw.clues === "object" ? raw.clues : {};
+    Object.keys(one).forEach(function (k) { if (isPhoto(one[k])) out.clues[k] = one[k]; });
     return out;
   }
+  // Returns false, and puts everything back, if it doesn't fit. The spare room is so the hunt itself can always be saved.
   function savePhotos() {
-    try { localStorage.setItem(PHOTOS, JSON.stringify(photos)); return true; } catch (e) { return false; }
+    var old = photosStored, text = JSON.stringify(photos), spare = PHOTOS + "-spare";
+    try {
+      localStorage.setItem(PHOTOS, text);
+      localStorage.setItem(spare, new Array(300001).join("x"));
+      localStorage.removeItem(spare);
+      photosStored = text;
+      return true;
+    } catch (e) {
+      try { localStorage.removeItem(spare); if (old === null) localStorage.removeItem(PHOTOS); else localStorage.setItem(PHOTOS, old); } catch (x) { /* storage off */ }
+      photos = loadPhotos();
+      return false;
+    }
+  }
+  function photoOf(s) { return s.photo && own(photos.clues, s.photo) ? photos.clues[s.photo] : ""; }
+  // Forget photos whose clue is gone.
+  function tidyPhotos() {
+    var used = {};
+    Object.keys(state.hunts).forEach(function (id) { state.hunts[id].stops.forEach(function (s) { if (s.photo) used[s.photo] = true; }); });
+    var extra = function (k) { return !own(used, k); };
+    if (!Object.keys(photos.clues).some(extra)) return;
+    photos = loadPhotos();
+    Object.keys(photos.clues).filter(extra).forEach(function (k) { delete photos.clues[k]; });
+    savePhotos();
   }
   // Crop to a square and shrink, so a phone photo takes very little room.
   function shrink(file) {
@@ -93,7 +122,7 @@
     }
     return s;
   }
-  function save() { try { var text = JSON.stringify(state); localStorage.setItem(KEY, text); stored = text; } catch (e) { /* still playable without saving */ } }
+  function save() { try { var text = JSON.stringify(state); localStorage.setItem(KEY, text); stored = text; } catch (e) { /* still playable without saving */ } tidyPhotos(); }
 
   var state = load();
   function hunt() { return state.hunts[state.active] || (state.hunts[state.active] = defaultHunt(state.active)); }
@@ -359,13 +388,15 @@
   }
 
   function written(list) { return list.some(function (s) { return s.riddle.trim() || s.hint.trim() || s.place.trim() || (s.subtitle || "").trim() || (s.code.trim() && !builtInWord(s.code)); }); }
+  function added(list) { return written(list) || list.some(photoOf); }
   function builtInWord(c) { return /^STAR\d+$/.test(c) || Object.keys(EVENTS).some(function (k) { return EVENTS[k].stops.some(function (b) { return b.code === c; }); }); }
 
   function setup() {
     var hu = hunt(), p = prog(), e = ev(), warnBox = h("div", { "aria-live": "polite" });
     function touch() { save(); warn(); buildTags(); showSample(); }
     var sample = h("div", { class: "sample" });
-    function showSample() { sample.replaceChildren(tagFor(hu, 0)); }
+    // The sample is a clue with its own photo, if there is one.
+    function showSample() { sample.replaceChildren(tagFor(hu, Math.max(0, hu.stops.findIndex(photoOf)))); }
     function style(key, label, choices) {
       return field(label, select("tag-" + key, Object.keys(choices).map(function (k) { return [k, choices[k]]; }), hu.tag[key], function (v) { hu.tag[key] = v; redraw(); }));
     }
@@ -382,8 +413,8 @@
     function setCount(v) {
       var had = hu.stops.length;
       v = Math.max(MIN, Math.min(MAX, Math.round(Number(v)) || had));
-      if (v < had && written(hu.stops.slice(v))) {
-        if (!window.confirm("This removes clues you wrote yourself. Remove them?")) v = had;
+      if (v < had && added(hu.stops.slice(v))) {
+        if (!window.confirm("This removes clues with your own words or photos. Remove them?")) v = had;
         pressing = false; // the question swallows the end of the press that opened it
       }
       while (hu.stops.length < v) { hu.stops.push(defaultStop(hu.event, hu.stops.length, hu.stops)); giveWord(hu, hu.stops.length - 1); }
@@ -401,6 +432,21 @@
       grew(had); redraw();
       document.getElementById("place" + had).focus();
     }
+    // "On the third day..." belongs to third place, not to a clue, so its photo stays there too when clues move.
+    // A clue with its own subtitle keeps its own photo.
+    function daily(s) { return !!e.numbered && typeof s.subtitle !== "string"; }
+    function keepDays(change) {
+      var left = {};
+      hu.stops.forEach(function (s, i) { if (daily(s)) left[i] = s.photo || ""; });
+      change();
+      var open = [];
+      hu.stops.forEach(function (s, i) {
+        if (!daily(s)) return;
+        if (own(left, String(i))) { s.photo = left[i]; delete left[i]; } else open.push(s);
+      });
+      var rest = Object.keys(left).map(function (k) { return left[k]; });
+      open.forEach(function (s, n) { s.photo = rest[n] || ""; });
+    }
     // Moving a clue the kids have solved, or moving one ahead of it, would make them skip or repeat one,
     // so that starts the hunt over (after asking).
     var solved = p.phase === "clue" ? p.at : p.phase === "found" ? p.at + 1 : 0;
@@ -414,7 +460,7 @@
       // Each secret word travels with its clue.
       if (hu.codes) hu.stops.map(function (_, i) { return codeFor(hu, i); }).forEach(function (c, i) { hu.stops[i].code = c; });
       var current = hu.stops[p.at], open = hu.stops.map(function (_, i) { return !!openStops[i]; });
-      hu.stops.splice(to, 0, hu.stops.splice(from, 1)[0]);
+      keepDays(function () { hu.stops.splice(to, 0, hu.stops.splice(from, 1)[0]); });
       open.splice(to, 0, open.splice(from, 1)[0]);
       openStops = Object.assign({}, open);
       if (p.phase === "clue" && hu.stops[p.at] !== current) p.hints = 0;
@@ -478,8 +524,11 @@
     }
 
     function removeStop(i) {
-      if (written([hu.stops[i]]) && !window.confirm("Remove this clue? What you wrote for it will be lost.")) return;
-      hu.stops.splice(i, 1);
+      var days = daily(hu.stops[i]) ? hu.stops.filter(daily) : [], lastDay = days[days.length - 1];
+      var note = written([hu.stops[i]]) || (!days.length && photoOf(hu.stops[i])) ? " What you added to it will be lost." : "";
+      if (lastDay && photoOf(lastDay)) note += " The other photos stay with their days, so the last day's photo goes.";
+      if (note && !window.confirm("Remove this clue?" + note)) return;
+      keepDays(function () { hu.stops.splice(i, 1); });
       var end = hu.stops.length - 1;
       if (i < p.at) p.at--;
       else if (i === p.at && (p.phase === "clue" || p.phase === "found")) Object.assign(p, p.at > end ? { at: end, phase: "done", hints: 0 } : { phase: "clue", hints: 0 });
@@ -520,6 +569,12 @@
         lineBack.hidden = typeof s.subtitle !== "string" || !now.line;
       }
       showLine();
+      var pic = photoOf(s), photoBox = [
+        field(pic ? "Change this clue's photo" : "Photo for this clue's tag (optional)", h("input", { id: "photo" + i, type: "file", accept: "image/*", onchange: function (x) { addCluePhoto(x, s); } })),
+        pic && h("div", { class: "photos" }, h("figure", {}, h("img", { src: pic, alt: "Photo for " + stopLabel(i) }),
+          btn("link", "Remove", function () { s.photo = ""; photoMsg = ""; redraw(); var again = document.getElementById("photo" + i); if (again) again.focus(); }, { "aria-label": "Remove the photo for " + stopLabel(i) }))),
+        photoMsg && photoAt === s && h("p", { class: "warn", role: "alert" }, photoMsg),
+        h("p", { class: "note" }, "Printed on the left of this tag. " + (daily(s) ? "It stays with this day if you change the order." : "It moves with this clue if you change the order."))];
       var canMove = hu.stops.length > 1;
       return h("div", { class: "stop" }, canMove && gripFor(i, info.place), h("details", { open: !!openStops[i], ontoggle: function (x) { openStops[i] = x.target.open; } },
         h("summary", {}, stopLabel(i) + ": ", sum),
@@ -533,6 +588,7 @@
           field("Hint", h("input", { id: "hint" + i, maxlength: 500, value: info.hint, oninput: function (x) {
             s.hint = s.spot !== "custom" && x.target.value === SPOTS[s.spot].hint ? "" : x.target.value; touch(); } })),
           hu.codes && field("Secret word on the tag", h("input", { id: "code" + i, maxlength: 30, autocomplete: "off", autocapitalize: "characters", value: info.code, oninput: function (x) { s.code = x.target.value; summarize(); touch(); }, onchange: function (x) { x.target.value = stopInfo(hu, i).code; } })),
+          photoBox,
           h("div", { class: "row" },
             canMove && btn("quiet", "Move up", function () { moveStop(i, i - 1, "up"); }, { id: "up" + i, disabled: i === 0 }),
             canMove && btn("quiet", "Move down", function () { moveStop(i, i + 1, "down"); }, { id: "down" + i, disabled: i === hu.stops.length - 1 })),
@@ -562,13 +618,29 @@
     function addPhotos(x) {
       var files = Array.prototype.slice.call(x.target.files), id = hu.event, failed = 0;
       Promise.all(files.map(function (f) { return shrink(f).catch(function () { failed++; return null; }); })).then(function (found) {
-        var good = found.filter(Boolean), before = photos[id], room = MAX_PHOTOS - before.length;
-        photos[id] = before.concat(good.slice(0, room));
+        photos = loadPhotos(); // another tab may have changed them
+        var good = found.filter(Boolean), room = MAX_PHOTOS - photos[id].length;
+        photos[id] = photos[id].concat(good.slice(0, room));
+        photoAt = "shared";
         photoMsg = failed ? "Some files couldn't be read. Try a JPEG or PNG." : good.length > room ? "Only " + MAX_PHOTOS + " photos fit." : "";
-        if (!savePhotos()) { photos[id] = before; photoMsg = "There isn't room on this device to save that."; }
-        else if (good.length) state.hunts[id].tag.picture = "photos";
+        if (!savePhotos()) photoMsg = NO_ROOM;
+        else if (good.length && state.hunts[id]) state.hunts[id].tag.picture = "photos";
         save(); render();
       });
+    }
+    function addCluePhoto(x, s) {
+      var file = x.target.files[0], id = hu.event;
+      if (!file) return;
+      shrink(file).then(function (src) {
+        // The clue may have been removed, or reloaded from another tab, while the photo was being read.
+        if (!state.hunts[id] || state.hunts[id].stops.indexOf(s) < 0) return;
+        var name = "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+        photos = loadPhotos();
+        photos.clues[name] = src;
+        photoAt = s; photoMsg = "";
+        if (savePhotos()) s.photo = name; else photoMsg = NO_ROOM;
+        save(); render();
+      }, function () { photoAt = s; photoMsg = "That file couldn't be read. Try a JPEG or PNG."; render(); });
     }
     var mine = photos[hu.event];
     var looks = { auto: "Match the occasion" };
@@ -597,11 +669,12 @@
       h("section", {}, h("h2", {}, "Tag style"),
         h("p", { class: "note" }, "Each occasion has its own look. Change any part of it."),
         h("div", { class: "two" }, style("colors", "Colors", looks), style("border", "Border", window.TagArt.borders), style("picture", "Pictures", window.TagArt.pictures), style("font", "Lettering", window.TagArt.fonts)),
-        field("Add your own photos (up to " + MAX_PHOTOS + ")", h("input", { id: "photos", type: "file", accept: "image/*", multiple: true, disabled: mine.length >= MAX_PHOTOS, onchange: addPhotos })),
+        field("Photos to share across your tags (up to " + MAX_PHOTOS + ")", h("input", { id: "photos", type: "file", accept: "image/*", multiple: true, disabled: mine.length >= MAX_PHOTOS, onchange: addPhotos })),
+        h("p", { class: "note" }, "These take turns across your tags. To give one clue its own photo, open it under Your clues."),
         h("p", { class: "note" }, "Photos are cropped to a circle from the middle. They stay on this device and don't go with the share link, so print from here. Don't use one that gives away a hiding place."),
-        photoMsg && h("p", { class: "warn", role: "alert" }, photoMsg),
+        photoMsg && photoAt === "shared" && h("p", { class: "warn", role: "alert" }, photoMsg),
         mine.length > 0 && h("div", { class: "photos" }, mine.map(function (src, i) {
-          return h("figure", {}, h("img", { src: src, alt: "Photo " + (i + 1) }), btn("link", "Remove", function () { mine.splice(i, 1); photoMsg = ""; savePhotos(); render(); }, { "aria-label": "Remove photo " + (i + 1) }));
+          return h("figure", {}, h("img", { src: src, alt: "Photo " + (i + 1) }), btn("link", "Remove", function () { photos = loadPhotos(); photos[hu.event] = photos[hu.event].filter(function (p) { return p !== src; }); photoMsg = ""; savePhotos(); render(); }, { "aria-label": "Remove photo " + (i + 1) }));
         })),
         sample),
       h("section", {}, h("h2", {}, "Get ready"),
@@ -648,7 +721,7 @@
     } });
     function show() { render(); var t = document.getElementById(bring.result ? "preview" : "problem"); if (t) { t.scrollIntoView({ block: "start" }); t.focus({ preventScroll: true }); } }
     function use(replace) {
-      if (replace && written(hu.stops) && !window.confirm("Replace the clues you wrote yourself?")) return;
+      if (replace && added(hu.stops) && !window.confirm("Replace your clues? The words and photos you added to them will be lost.")) return;
       var had = replace ? 0 : hu.stops.length;
       var added = r.clues.slice(0, MAX - had).map(function (c) { return { spot: "custom", place: c.place, riddle: c.riddle, hint: c.hint, code: c.code, subtitle: c.subtitle || null }; });
       var next = cleanHunt(Object.assign({}, hu, { stops: (replace ? [] : hu.stops).concat(added), title: replace && r.title ? r.title : hu.title }));
@@ -719,7 +792,7 @@
   // One printed tag: the drawing from tags.js with this clue's words on top.
   function tagFor(hu, i) {
     var s = stopInfo(hu, i), art = h("div", { class: "art" });
-    art.innerHTML = window.TagArt.draw(hu.tag, hu.event, i, photos[hu.event]);
+    art.innerHTML = window.TagArt.draw(hu.tag, hu.event, i, photos[hu.event], photoOf(hu.stops[i]));
     var tag = h("div", { class: "ptag font-" + hu.tag.font }, art,
       h("div", { class: "words" + (s.verse.length > 90 ? " long" : "") }, h("b", {}, stopLabel(i)),
         s.verse && h("i", {}, s.verse.split(/(\S+-\S+)/).map(function (t, k) { return k % 2 ? h("span", {}, t) : t; }))),
@@ -780,10 +853,12 @@
 
   // If another tab saved the hunt, pick that up here instead of overwriting it later.
   function sync() {
-    var now = null;
-    try { now = localStorage.getItem(KEY); } catch (e) { /* storage off */ }
-    if (now === null || now === stored) return;
-    state = load(); openStops = {}; render();
+    var now = null, pics = null;
+    try { now = localStorage.getItem(KEY); pics = localStorage.getItem(PHOTOS); } catch (e) { /* storage off */ }
+    var newPics = pics !== photosStored, newHunt = now !== null && now !== stored;
+    if (newPics) photos = loadPhotos();
+    if (newHunt) { state = load(); openStops = {}; }
+    if (newPics || newHunt) render();
   }
   window.addEventListener("storage", sync);
   window.addEventListener("pageshow", sync);
